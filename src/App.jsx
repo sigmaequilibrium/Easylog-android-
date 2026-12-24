@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowRight,
   Bluetooth,
@@ -25,6 +25,7 @@ import {
 import { BluetoothSetupModal } from "./components/BluetoothSetupModal";
 import { CalibrationDueBanner } from "./components/CalibrationDueBanner";
 import { CalibrationModal } from "./components/CalibrationModal";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { InstallAppButton } from "./components/InstallAppButton";
 import { LiveTrackingHud } from "./components/LiveTrackingHud";
 import { MissedTripModal } from "./components/MissedTripModal";
@@ -33,20 +34,19 @@ import { OfflineBanner } from "./components/OfflineBanner";
 import { RouteMapModal } from "./components/RouteMapModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { StartTripModal } from "./components/StartTripModal";
+import { StorageBanner } from "./components/StorageBanner";
 import { TripEditor } from "./components/TripEditor";
 import { TripList } from "./components/TripList";
 import { TripSummaryModal } from "./components/TripSummaryModal";
 import { VerificationQueue } from "./components/VerificationQueue";
+import { HIGH_ACCURACY_KEY, TRACKING_MODE_KEY, WAKE_LOCK_KEY } from "./constants/storageKeys";
 import {
-  ACTIVE_TRIP_KEY,
-  BACKUPS_KEY,
-  HIGH_ACCURACY_KEY,
-  TRACKING_MODE_KEY,
-  TRIPS_KEY,
-  UNIT_KEY,
-  VEHICLES_KEY,
-  WAKE_LOCK_KEY,
-} from "./constants/storageKeys";
+  createBackup,
+  describeRestore,
+  readBackup,
+  readSettings,
+  restoreBackup,
+} from "./services/backupFile";
 import {
   connectBackupFolder,
   disconnectBackupFolder,
@@ -74,105 +74,34 @@ import {
 import { isPlaceholderAddress, reverseGeocode } from "./services/geocoding";
 import { classifyHomeWorkTrip, isNearPlace, loadHomeWorkConfig } from "./services/homeWork";
 import { getCurrentPosition, haversineDistance } from "./services/location";
+import { logbook } from "./services/logbook";
 import { notifyCalibrationDue } from "./services/notifications";
+import { SAMPLE_TRIPS, isSampleTrip, ownTripFromSample } from "./services/sampleTrips";
+import { withoutPhotos } from "./services/trips";
 import { buildLogbookCsv } from "./utils/csv";
 import { financialYearStart, localDay } from "./utils/dates";
 import { downloadFile } from "./utils/download";
+import { formatDistance, formatOdometer } from "./utils/format";
 import { newId } from "./utils/id";
+import { convertTrip } from "./utils/units";
 
-const DEMO_TRIPS = [
-  {
-    id: "demo-1",
-    status: "completed",
-    verificationStatus: "verified",
-    start: {
-      value: 45200,
-      timestamp: new Date(Date.now() - 172800000).toISOString(),
-      location: {
-        latitude: -33.8688,
-        longitude: 151.2093,
-        address: "George St, Sydney CBD",
-      },
-    },
-    end: {
-      value: 45245,
-      timestamp: new Date(Date.now() - 172800000 + 5400000).toISOString(),
-      location: {
-        latitude: -33.8915,
-        longitude: 151.2767,
-        address: "Campbell Parade, Bondi Beach",
-      },
-    },
-    distance: 45,
-    notes: "Grocery run & errand",
-    clientName: "Personal",
-    tripType: "personal",
-    registrationNumber: "ABC-123",
-    trackingMode: "gps",
-    startLocation: {
-      latitude: -33.8688,
-      longitude: 151.2093,
-      address: "George St, Sydney CBD",
-    },
-    endLocation: {
-      latitude: -33.8915,
-      longitude: 151.2767,
-      address: "Campbell Parade, Bondi Beach",
-    },
-    routeCoordinates: [
-      [-33.8688, 151.2093],
-      [-33.876, 151.228],
-      [-33.884, 151.252],
-      [-33.8915, 151.2767],
-    ],
-  },
-  {
-    id: "demo-2",
-    status: "completed",
-    verificationStatus: "pending",
-    start: {
-      value: 45310,
-      timestamp: new Date(Date.now() - 86400000).toISOString(),
-      location: {
-        latitude: -33.8688,
-        longitude: 151.2093,
-        address: "Sydney Tech Park",
-      },
-    },
-    end: {
-      value: 45432,
-      timestamp: new Date(Date.now() - 86400000 + 7200000).toISOString(),
-      location: {
-        latitude: -33.815,
-        longitude: 151.0011,
-        address: "Parramatta Business Centre",
-      },
-    },
-    distance: 122,
-    notes: "Site visit for project review",
-    clientName: "Acme Corp",
-    tripType: "work",
-    registrationNumber: "XYZ-999",
-    trackingMode: "gps",
-    triggerSource: "bluetooth",
-    startLocation: {
-      latitude: -33.8688,
-      longitude: 151.2093,
-      address: "Sydney Tech Park",
-    },
-    endLocation: {
-      latitude: -33.815,
-      longitude: 151.0011,
-      address: "Parramatta Business Centre",
-    },
-    routeCoordinates: [
-      [-33.8688, 151.2093],
-      [-33.852, 151.13],
-      [-33.834, 151.065],
-      [-33.815, 151.0011],
-    ],
-  },
-];
+// The first versions of the app kept the same settings under another name.
+const readSetting = (key) =>
+  localStorage.getItem(key) ?? localStorage.getItem(key.replace("easylog_", "snaplog_"));
+
+// A full storage must not stop the app. The setting then holds until the app is closed.
+const saveSetting = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch (error) {
+    console.warn(`Could not save ${key}`, error);
+  }
+};
+
+const readTrackingMode = () => (readSetting(TRACKING_MODE_KEY) === "camera" ? "camera" : "gps");
+
+// These are on until the user turns them off.
+const isSwitchedOn = (key) => (readSetting(key) ?? "true") === "true";
 
 // The day where the user is. It moves on when the app stays open over midnight.
 const useToday = () => {
@@ -189,34 +118,50 @@ const useToday = () => {
   return localDay();
 };
 
+// The trips with this one: in its old place, or as the newest.
+const withTrip = (trips, trip) =>
+  trips.some(({ id }) => id === trip.id)
+    ? trips.map((known) => (known.id === trip.id ? trip : known))
+    : [trip, ...trips];
+
 export function App() {
-  const [e, setE] = useState(null);
-  const [s, setS] = useState([]);
-  const [a, setA] = useState([]);
+  const {
+    activeTrip: e,
+    trips: s,
+    vehicles: a,
+    unit: b,
+    snapshots: zt,
+    ownData,
+    saving,
+  } = useSyncExternalStore(logbook.subscribe, logbook.getState);
+  const setE = (value) =>
+    logbook.change(({ activeTrip }) => ({
+      activeTrip: typeof value === "function" ? value(activeTrip) : value,
+    }));
   const [u, setU] = useState(false);
   const [m, setM] = useState("start");
-  const [b, setB] = useState("km");
-  const [g, setG] = useState("gps");
-  const [z, setZ] = useState(true);
-  const [G, setG_1] = useState(true);
+  const [g, setG] = useState(readTrackingMode);
+  const [z, setZ] = useState(() => isSwitchedOn(WAKE_LOCK_KEY));
+  const [G, setG_1] = useState(() => isSwitchedOn(HIGH_ACCURACY_KEY));
   const [_, set_] = useState(false);
-  const [T, setT] = useState(false);
-  const [R, setR] = useState(0);
+  // The id of the trip whose summary is open.
+  const [T, setT] = useState(null);
+  const R = e?.distance || 0;
   const [currentSpeed, setCurrentSpeed] = useState(0);
   const [durationSeconds, setDurationSeconds] = useState(0);
-  const [S, setS_1] = useState(null);
+  const [S, setS_1] = useState(() => (e?.trackingMode === "gps" && e.startLocation) || null);
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
   const [isStationary, setIsStationary] = useState(false);
   const [isWakeLockActive, setIsWakeLockActive] = useState(false);
   const [C, setC] = useState(false);
-  const [te, setTe] = useState(loadBluetoothConfig());
-  const [se, setSe] = useState(false);
+  const [te, setTe] = useState(loadBluetoothConfig);
+  const [se, setSe] = useState(() => localStorage.getItem(PASSENGER_MODE_KEY) === "true");
   const aeRef = useRef(false);
   const [be, setBe] = useState(false);
   const [je, setJe] = useState(null);
+  const today = useToday();
   const [ze, setZe] = useState("all");
   const [dt, setDt] = useState("");
-  const today = useToday();
   // Null until the user picks a day. Until then the list goes from the start of the financial
   // year to today.
   const [pickedStart, setPickedStart] = useState(null);
@@ -226,32 +171,29 @@ export function App() {
   const [Ge, setGe] = useState(false);
   const unverifiedTrips = useMemo(() => s.filter((D) => D.verificationStatus === "pending"), [s]);
   const overdueVehicles = useMemo(() => getOverdueCalibrations(a, s, 30), [a, s]);
-  const onCommitTrip = (D) => {
-    const Y = {
-      ...D,
-      verificationStatus: "verified",
-    };
-    Zn(Y);
+  // Every change of the trips goes through here. It starts from the newest logbook, and the
+  // connected folder gets a copy. Tells whether the change is stored.
+  const changeTrips = (edit, options) => {
+    const before = logbook.getState().trips;
+    const isStored = logbook.change(edit, options);
+    if (logbook.getState().trips !== before) {
+      writeFolderCopy();
+    }
+    return isStored;
   };
-  const onCommitAll = () => {
-    const D = s.map((Y) => {
-      if (Y.verificationStatus === "pending") {
-        return {
-          ...Y,
-          verificationStatus: "verified",
-        };
-      }
-      return Y;
-    });
-    setS(D);
-    An(D);
-    showNotification("All pending trips committed to official logbook!", "success");
-  };
+  // Marks the given trips as verified, each with the edits made in the queue.
+  const onCommitTrips = (editsById) =>
+    changeTrips((log) => ({
+      trips: log.trips.map((trip) =>
+        editsById[trip.id]
+          ? { ...trip, ...editsById[trip.id], verificationStatus: "verified" }
+          : trip,
+      ),
+    }));
   const [ye, setYe] = useState(false);
   const [initialTrip, setInitialTrip] = useState(null);
   const [Xe, setXe] = useState(false);
   const [initialTab, setInitialTab] = useState("setup");
-  const [zt, setZt] = useState([]);
   const [externalBackups, setExternalBackups] = useState([]);
   const [pt, setPt] = useState(false);
   const [connectedFolderName, setConnectedFolderName] = useState(null);
@@ -267,7 +209,8 @@ export function App() {
   const [Ws, setWs] = useState(false);
   const [ve, setVe] = useState(null);
   const [prefilledValue, setPrefilledValue] = useState(null);
-  const [re, setRe] = useState(false);
+  // What the ConfirmDialog asks, or null.
+  const [question, setQuestion] = useState(null);
   const [Ot, setOt] = useState(false);
   const [selectedVehicle, setSelectedVehicle] = useState("");
   const [Ql, setQl] = useState(false);
@@ -283,122 +226,22 @@ export function App() {
     });
     setTimeout(() => setJs(null), 4000);
   };
+  // Shows the connected folder and what is in it.
+  const loadBackupFolder = async () => {
+    const isConnected = await hasBackupFolder();
+    setPt(isConnected);
+    if (isConnected) {
+      setConnectedFolderName(await getBackupFolderName());
+      setExternalBackups(await listFolderBackups());
+      setRr(false);
+    }
+  };
   useEffect(() => {
-    if (!localStorage.getItem(TRIPS_KEY)) {
-      localStorage.getItem("snaplog_trips");
-    }
-    const D = localStorage.getItem(ACTIVE_TRIP_KEY) || localStorage.getItem("snaplog_active_trip");
-    const Y = localStorage.getItem(BACKUPS_KEY) || localStorage.getItem("snaplog_backups");
-    const Q = localStorage.getItem(VEHICLES_KEY) || localStorage.getItem("snaplog_vehicles");
-    const $ = localStorage.getItem(UNIT_KEY) || localStorage.getItem("snaplog_unit");
-    const J =
-      localStorage.getItem(TRACKING_MODE_KEY) || localStorage.getItem("snaplog_tracking_mode");
-    const X = localStorage.getItem(WAKE_LOCK_KEY) || localStorage.getItem("snaplog_wake_lock");
-    const ge =
-      localStorage.getItem(HIGH_ACCURACY_KEY) || localStorage.getItem("snaplog_high_accuracy");
-    let Se = [];
-    try {
-      const Pe = localStorage.getItem(TRIPS_KEY);
-      const tt = localStorage.getItem("snaplog_trips");
-      const Ne = Pe ? JSON.parse(Pe) : [];
-      const _t = tt ? JSON.parse(tt) : [];
-      const Kt = {};
-      _t.forEach((He) => {
-        if (He && He.id) {
-          Kt[He.id] = He;
-        }
-      });
-      Ne.forEach((He) => {
-        if (He && He.id) {
-          Kt[He.id] = He;
-        }
-      });
-      const ne = Object.values(Kt);
-      const qe = ne.some((He) => !He.id.startsWith("demo-"))
-        ? ne.filter((He) => !He.id.startsWith("demo-"))
-        : ne;
-      if (qe.length > 0) {
-        Se = qe;
-      } else {
-        const He = localStorage.getItem(BACKUPS_KEY) || localStorage.getItem("snaplog_backups");
-        if (He) {
-          const Zt = JSON.parse(He);
-          if (Array.isArray(Zt) && Zt.length > 0 && Zt[0]?.data?.length > 0) {
-            Se = Zt[0].data;
-          }
-        }
-      }
-      if (Se.length === 0) {
-        Se = DEMO_TRIPS;
-      }
-    } catch (error) {
-      console.error("Failed to parse history", error);
-      Se = DEMO_TRIPS;
-    }
-    setS(Se);
-    if (D) {
-      try {
-        const Pe = JSON.parse(D);
-        setE(Pe);
-        if (Pe.trackingMode === "gps") {
-          setR(Pe.distance || 0);
-          if (Pe.startLocation) {
-            setS_1(Pe.startLocation);
-          }
-        }
-      } catch (error) {
-        console.error("Failed to parse active trip", error);
-      }
-    }
-    if (Y) {
-      try {
-        setZt(JSON.parse(Y));
-      } catch (error) {
-        console.error("Failed to parse backups", error);
-      }
-    }
-    if (Q) {
-      try {
-        const Pe = JSON.parse(Q);
-        setA(Pe);
-      } catch (error) {
-        console.error(error);
-      }
-    }
-    if ($ === "mi") {
-      setB("mi");
-    }
-    if (J === "camera" || J === "gps") {
-      setG(J);
-    }
-    if (X !== null) {
-      setZ(X === "true");
-    }
-    if (ge !== null) {
-      setG_1(ge === "true");
-    }
-    hasBackupFolder().then((Pe) => {
-      setPt(Pe);
-      if (Pe) {
-        getBackupFolderName().then((tt) => setConnectedFolderName(tt));
-        listFolderBackups()
-          .then((tt) => {
-            setExternalBackups(tt);
-            setRr(false);
-          })
-          .catch(() => {
-            setRr(true);
-          });
-      }
-    });
+    loadBackupFolder();
     window.addEventListener("beforeinstallprompt", (Pe) => {
       Pe.preventDefault();
       setUn(Pe);
     });
-    const We = localStorage.getItem(PASSENGER_MODE_KEY);
-    if (We !== null) {
-      setSe(We === "true");
-    }
   }, []);
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -470,138 +313,32 @@ export function App() {
     };
   }, [s, a, e, se, te]);
   useEffect(() => {
-    const D = new Set(
-      s
-        .map((Q) => Q.registrationNumber)
-        .filter((Q) => !!Q && Q.trim() !== "")
-        .map((Q) => Q.toUpperCase()),
-    );
-    if (Array.from(D).some((Q) => !a.includes(Q))) {
-      setA((Q) => {
-        const $ = new Set([...Q, ...D]);
-        if ($.size === Q.length) {
-          return Q;
-        }
-        return Array.from($).sort();
-      });
-    }
-  }, [s, a]);
-  useEffect(() => {
-    localStorage.setItem(TRIPS_KEY, JSON.stringify(s));
-  }, [s]);
-  useEffect(() => {
-    if (e) {
-      localStorage.setItem(ACTIVE_TRIP_KEY, JSON.stringify(e));
-    } else {
-      localStorage.removeItem(ACTIVE_TRIP_KEY);
-    }
-  }, [e]);
-  useEffect(() => {
-    localStorage.setItem(BACKUPS_KEY, JSON.stringify(zt));
-  }, [zt]);
-  useEffect(() => {
-    localStorage.setItem(VEHICLES_KEY, JSON.stringify(a));
-  }, [a]);
-  useEffect(() => {
-    localStorage.setItem(UNIT_KEY, b);
-  }, [b]);
-  useEffect(() => {
-    localStorage.setItem(TRACKING_MODE_KEY, g);
+    saveSetting(TRACKING_MODE_KEY, g);
   }, [g]);
   useEffect(() => {
-    localStorage.setItem(WAKE_LOCK_KEY, z.toString());
+    saveSetting(WAKE_LOCK_KEY, z.toString());
   }, [z]);
   useEffect(() => {
-    localStorage.setItem(HIGH_ACCURACY_KEY, G.toString());
+    saveSetting(HIGH_ACCURACY_KEY, G.toString());
   }, [G]);
-  useEffect(() => {
-    let D = false;
-    const Y = async () => {
-      let $ = false;
-      const J = await Promise.all(
-        s.map(async (X) => {
-          let ge = {
-            ...X,
-          };
-          let Se = false;
-          const We = ge.startLocation || ge.start?.location;
-          if (
-            We &&
-            We.latitude &&
-            We.longitude &&
-            We.latitude !== 0 &&
-            isPlaceholderAddress(We.address)
-          ) {
-            try {
-              const Ne = await reverseGeocode(We.latitude, We.longitude);
-              if (Ne && !isPlaceholderAddress(Ne)) {
-                ge = {
-                  ...ge,
-                  startLocation: {
-                    ...We,
-                    address: Ne,
-                  },
-                  start: {
-                    ...ge.start,
-                    location: {
-                      ...(ge.start?.location || We),
-                      address: Ne,
-                    },
-                  },
-                };
-                Se = true;
-              }
-            } catch {}
-          }
-          const Ee = ge.endLocation || ge.end?.location;
-          if (
-            Ee &&
-            Ee.latitude &&
-            Ee.longitude &&
-            Ee.latitude !== 0 &&
-            isPlaceholderAddress(Ee.address)
-          ) {
-            try {
-              const Ne = await reverseGeocode(Ee.latitude, Ee.longitude);
-              if (Ne && !isPlaceholderAddress(Ne)) {
-                ge = {
-                  ...ge,
-                  endLocation: {
-                    ...Ee,
-                    address: Ne,
-                  },
-                  end: ge.end
-                    ? {
-                        ...ge.end,
-                        location: {
-                          ...(ge.end.location || Ee),
-                          address: Ne,
-                        },
-                      }
-                    : undefined,
-                };
-                Se = true;
-              }
-            } catch {}
-          }
-          if (Se) {
-            $ = true;
-          }
-          return ge;
-        }),
+  // Asks for the start address of the running trip. The answer may come when it has ended.
+  const findStartAddress = async (id, latitude, longitude) => {
+    const address = await reverseGeocode(latitude, longitude);
+    if (address && !isPlaceholderAddress(address)) {
+      setE((trip) =>
+        trip?.id === id
+          ? {
+              ...trip,
+              startLocation: { latitude, longitude, ...trip.startLocation, address },
+              start: {
+                ...trip.start,
+                location: { latitude, longitude, ...trip.start.location, address },
+              },
+            }
+          : trip,
       );
-      if (!D && $) {
-        setS(J);
-      }
-    };
-    const Q = setTimeout(() => {
-      Y();
-    }, 1500);
-    return () => {
-      D = true;
-      clearTimeout(Q);
-    };
-  }, []);
+    }
+  };
   useEffect(() => {
     if (!e || e.trackingMode !== "gps") {
       return;
@@ -617,6 +354,7 @@ export function App() {
     let Q = e.startLocation?.latitude || null;
     let $ = e.startLocation?.longitude || null;
     let J = Date.now();
+    let trackedDistance = e.distance || 0;
     let X = null;
     if (typeof navigator !== "undefined" && "geolocation" in navigator) {
       X = navigator.geolocation.watchPosition(
@@ -634,119 +372,49 @@ export function App() {
             address: ne?.address || "Tracking GPS route...",
           }));
           if (!(accuracy > 100)) {
+            const trip = logbook.getState().activeTrip;
+            if (trip?.id !== e.id) {
+              return;
+            }
+            const known = trip.startLocation?.address || trip.start.location?.address;
+            const isUnknown = isPlaceholderAddress(known);
             if (!Q || Q === 0) {
               Q = latitude;
               $ = longitude;
-              setE((ne) => {
-                if (!ne) {
-                  return null;
-                }
-                const st = ne.startLocation?.address || ne.start?.location?.address;
-                const qe = isPlaceholderAddress(st);
-                const He = {
-                  latitude,
-                  longitude,
-                  accuracy,
-                  timestamp: ne.startLocation?.timestamp || new Date().toISOString(),
-                  address: !qe && st ? st : "Resolving start address...",
-                };
-                if (qe) {
-                  reverseGeocode(latitude, longitude).then((St) => {
-                    if (St && !isPlaceholderAddress(St)) {
-                      setE((at) => {
-                        if (at) {
-                          return {
-                            ...at,
-                            startLocation: {
-                              ...(at.startLocation || He),
-                              address: St,
-                            },
-                            start: {
-                              ...at.start,
-                              location: {
-                                ...(at.start?.location || He),
-                                address: St,
-                              },
-                            },
-                          };
-                        }
-                        return null;
-                      });
-                    }
-                  });
-                }
-                return {
-                  ...ne,
-                  startLocation: He,
-                  start: {
-                    ...ne.start,
-                    location: He,
-                  },
-                };
-              });
-            } else {
-              setE((ne) => {
-                if (!ne) {
-                  return null;
-                }
-                const st = ne.startLocation?.address || ne.start?.location?.address;
-                if (isPlaceholderAddress(st)) {
-                  const Mn = ne.startLocation?.latitude || ne.start?.location?.latitude || latitude;
-                  const Wn =
-                    ne.startLocation?.longitude || ne.start?.location?.longitude || longitude;
-                  if (Mn !== 0 && Wn !== 0) {
-                    reverseGeocode(Mn, Wn).then((Xs) => {
-                      if (Xs && !isPlaceholderAddress(Xs)) {
-                        setE((Kr) => {
-                          if (Kr) {
-                            return {
-                              ...Kr,
-                              startLocation: {
-                                ...(Kr.startLocation || {
-                                  latitude: Mn,
-                                  longitude: Wn,
-                                }),
-                                address: Xs,
-                              },
-                              start: {
-                                ...Kr.start,
-                                location: {
-                                  ...(Kr.start?.location || {
-                                    latitude: Mn,
-                                    longitude: Wn,
-                                  }),
-                                  address: Xs,
-                                },
-                              },
-                            };
-                          }
-                          return null;
-                        });
-                      }
-                    });
-                  }
-                }
-                return ne;
-              });
+              const start = {
+                latitude,
+                longitude,
+                accuracy,
+                timestamp: trip.startLocation?.timestamp || new Date().toISOString(),
+                address: isUnknown ? "Resolving start address..." : known,
+              };
+              setE((ne) => ({
+                ...ne,
+                startLocation: start,
+                start: { ...ne.start, location: start },
+              }));
+            }
+            if (isUnknown) {
+              const place = trip.startLocation?.latitude ? trip.startLocation : trip.start.location;
+              findStartAddress(e.id, place?.latitude || latitude, place?.longitude || longitude);
             }
             if (Q !== null && $ !== null) {
               const ne = haversineDistance(Q, $, latitude, longitude, b);
               if (ne >= (b === "mi" ? 0.005 : 0.008) || _t > 3) {
                 J = Date.now();
                 setIsStationary(false);
-                setR((st) => {
-                  const qe = st + ne;
-                  setE((He) => {
-                    if (He) {
-                      return {
-                        ...He,
-                        distance: qe,
-                      };
-                    }
-                    return null;
-                  });
-                  return qe;
-                });
+                trackedDistance += ne;
+                // A second window may record the same trip. It must not be counted twice.
+                logbook.change(({ activeTrip, unit }) =>
+                  activeTrip?.id === e.id && unit === b
+                    ? {
+                        activeTrip: {
+                          ...activeTrip,
+                          distance: Math.max(activeTrip.distance || 0, trackedDistance),
+                        },
+                      }
+                    : {},
+                );
                 Q = latitude;
                 $ = longitude;
               } else if (Date.now() - J > 180000) {
@@ -793,10 +461,7 @@ export function App() {
       setIsWakeLockActive(false);
     };
   }, [e?.id, e?.trackingMode, z, G, b]);
-  const lastKnownOdoForVehicle = (D) => {
-    const Y = Re(D);
-    return Y?.end?.value || null;
-  };
+  const lastKnownOdoForVehicle = (D) => Math.round(Re(D)?.end.value ?? 0) || null;
   const ta = () => {
     if (g === "gps") {
       set_(true);
@@ -805,6 +470,15 @@ export function App() {
       setPrefilledValue(null);
       setU(true);
     }
+  };
+  // A running trip is never replaced. It may have started in another window or by Bluetooth.
+  const startTrip = (trip) => {
+    setE((activeTrip) => activeTrip || trip);
+    if (logbook.getState().activeTrip?.id === trip.id) {
+      return true;
+    }
+    showNotification("A trip is already currently active.", "error");
+    return false;
   };
   const onStartGpsTrip = (D) => {
     if (D.vehicle) {
@@ -826,43 +500,20 @@ export function App() {
       trackingMode: "gps",
       startLocation: D.startLocation,
     };
-    setR(0);
+    set_(false);
+    if (!startTrip(Y)) {
+      return;
+    }
     setDurationSeconds(0);
     setCurrentSpeed(0);
     setS_1(D.startLocation);
-    setE(Y);
-    set_(false);
     if (
       isPlaceholderAddress(D.startLocation?.address) &&
       D.startLocation?.latitude &&
       D.startLocation?.longitude &&
       D.startLocation.latitude !== 0
     ) {
-      reverseGeocode(D.startLocation.latitude, D.startLocation.longitude).then((X) => {
-        if (X && !isPlaceholderAddress(X)) {
-          setE((ge) => {
-            if (ge) {
-              return {
-                ...ge,
-                startLocation: {
-                  ...ge.startLocation,
-                  address: X,
-                },
-                start: {
-                  ...ge.start,
-                  location: ge.start.location
-                    ? {
-                        ...ge.start.location,
-                        address: X,
-                      }
-                    : undefined,
-                },
-              };
-            }
-            return null;
-          });
-        }
-      });
+      findStartAddress(Y.id, D.startLocation.latitude, D.startLocation.longitude);
     }
     showNotification("GPS tracking active! Drive safely.", "success");
   };
@@ -877,32 +528,7 @@ export function App() {
     ) {
       const $ = e.startLocation.address;
       if (isPlaceholderAddress($)) {
-        try {
-          const J = await reverseGeocode(e.startLocation.latitude, e.startLocation.longitude);
-          if (J && !isPlaceholderAddress(J)) {
-            setE((X) => {
-              if (X) {
-                return {
-                  ...X,
-                  startLocation: {
-                    ...X.startLocation,
-                    address: J,
-                  },
-                  start: {
-                    ...X.start,
-                    location: X.start.location
-                      ? {
-                          ...X.start.location,
-                          address: J,
-                        }
-                      : undefined,
-                  },
-                };
-              }
-              return null;
-            });
-          }
-        } catch {}
+        await findStartAddress(e.id, e.startLocation.latitude, e.startLocation.longitude);
       }
     }
     if (S && S.latitude !== 0) {
@@ -931,36 +557,48 @@ export function App() {
     const Q = classifyHomeWorkTrip(e?.startLocation, Y, D);
     if (Q.recommendedType) {
       setE(($) => {
-        if ($) {
+        if ($?.id === e.id) {
           return {
             ...$,
             tripType: Q.recommendedType || $.tripType,
             notes: $.notes || Q.reason || undefined,
           };
         }
-        return null;
+        return $;
       });
     }
-    setT(true);
+    setT(e.id);
+  };
+  // Moves the running trip into the logbook. Does nothing when it has already ended.
+  const finishTrip = (trip) => {
+    logbook.refresh();
+    if (logbook.getState().activeTrip?.id !== trip.id) {
+      return false;
+    }
+    const isStored = changeTrips((log) => ({
+      trips: withTrip(log.trips, trip),
+      activeTrip: null,
+    }));
+    setVe(trip);
+    setWs(true);
+    showNotification(
+      isStored
+        ? `Trip saved (${formatDistance(trip.distance)} ${b}) — added to verification queue`
+        : "The storage is full. The trip is not saved yet.",
+      isStored ? "success" : "error",
+    );
+    return isStored;
   };
   const onSave = (D) => {
-    setT(false);
-    const Y = {
+    setT(null);
+    return finishTrip({
       ...D,
       verificationStatus: D.verificationStatus || "pending",
-    };
-    const Q = s.filter((J) => !J.id.startsWith("demo-"));
-    const $ = [Y, ...Q];
-    setS($);
-    setE(null);
-    An($);
-    setVe(Y);
-    setWs(true);
-    showNotification(`Trip saved (${Y.distance} ${b}) — added to verification queue`, "success");
+    });
   };
   const onPassengerModeToggle = (D) => {
     setSe(D);
-    localStorage.setItem(PASSENGER_MODE_KEY, String(D));
+    saveSetting(PASSENGER_MODE_KEY, String(D));
     showNotification(
       D
         ? "Passenger Mode Active: Auto-tracking paused while riding as a passenger."
@@ -999,6 +637,7 @@ export function App() {
     const ge = ($ || te.vehicleReg || a[0] || "MY-CAR").toUpperCase();
     onAddVehicle(ge);
     const Se = lastKnownOdoForVehicle(ge) || 0;
+    const id = newId();
     let We = J;
     let Ee = {
       latitude: 0,
@@ -1053,8 +692,8 @@ export function App() {
               return mn;
             });
             setE((at) => {
-              if (!at) {
-                return null;
+              if (at?.id !== id) {
+                return at;
               }
               const jn = St.isHomeTrip && Ae.autoDetectHomeAsPersonal ? "personal" : at.tripType;
               return {
@@ -1086,7 +725,7 @@ export function App() {
       console.warn("Could not get initial GPS location for Bluetooth trip", error);
     }
     const Fe = {
-      id: newId(),
+      id,
       start: {
         value: Se,
         timestamp: new Date().toISOString(),
@@ -1100,11 +739,12 @@ export function App() {
       triggerSource: "bluetooth",
       startLocation: Ee,
     };
-    setR(0);
+    if (!startTrip(Fe)) {
+      return;
+    }
     setDurationSeconds(0);
     setCurrentSpeed(0);
     setS_1(Ee);
-    setE(Fe);
     playStartTone();
     vibrate("start");
     const Pe = loadHomeWorkConfig();
@@ -1182,7 +822,9 @@ export function App() {
           },
           endLocation: X,
         };
-        onSave(Fe);
+        if (!onSave(Fe)) {
+          return;
+        }
         playStopTone();
         vibrate("stop");
         const Pe =
@@ -1232,9 +874,15 @@ export function App() {
       showNotification("No trips recorded yet to show on map.", "error");
     }
   };
-  const onUpdateTrip = (D) => {
-    Zn(D);
-    setJe(D);
+  // The map shows the trip as it is now: running, saved, or just opened from the list.
+  const mapTrip = [e, ...s].find((trip) => trip && trip.id === je?.id) || je || e || s[0] || null;
+  // The tags from the map go to the trip as it is now. The map may have been open for a while.
+  const onUpdateTrip = ({ id, tripType, clientName, notes }) => {
+    const tagged = (trip) => (trip?.id === id ? { ...trip, tripType, clientName, notes } : trip);
+    changeTrips((log) => ({
+      trips: log.trips.map(tagged),
+      activeTrip: tagged(log.activeTrip),
+    }));
   };
   const ot = () => {
     setM("end");
@@ -1246,74 +894,44 @@ export function App() {
       return;
     }
     const Y = D.toUpperCase();
-    if (!a.includes(Y)) {
-      setA((Q) => [...Q, Y].sort());
-    }
+    logbook.change(({ vehicles }) => ({
+      vehicles: vehicles.includes(Y) ? vehicles : [...vehicles, Y].sort(),
+    }));
   };
   const onDeleteVehicle = (D) => {
-    setA((Y) => Y.filter((Q) => Q !== D));
+    logbook.change(({ vehicles }) => ({ vehicles: vehicles.filter((Q) => Q !== D) }));
+    if (logbook.getState().vehicles.includes(D)) {
+      showNotification(`${D} has trips in the logbook, so it stays in the list.`, "error");
+    }
   };
   const onEditVehicle = (D, Y) => {
     const Q = D.toUpperCase();
     const $ = Y.toUpperCase();
-    setA((X) =>
-      X.map((ge) => {
-        if (ge === Q) {
-          return $;
-        }
-        return ge;
-      }).sort(),
-    );
-    const J = s.map((X) => {
-      if (X.registrationNumber === Q) {
-        return {
-          ...X,
-          registrationNumber: $,
-        };
-      }
-      return X;
-    });
-    setS(J);
-    if (e && e.registrationNumber === Q) {
-      setE({
-        ...e,
-        registrationNumber: $,
-      });
-    }
-    An(J);
-  };
-  const An = async (D) => {
-    const Y = D.map((J) => ({
-      ...J,
-      start: {
-        ...J.start,
-        imageUrl: undefined,
-      },
-      end: J.end
-        ? {
-            ...J.end,
-            imageUrl: undefined,
-          }
-        : undefined,
+    const renamed = (trip) =>
+      trip?.registrationNumber?.toUpperCase() === Q ? { ...trip, registrationNumber: $ } : trip;
+    changeTrips((log) => ({
+      vehicles: [...new Set(log.vehicles.map((ge) => (ge === Q ? $ : ge)))].sort(),
+      trips: log.trips.map(renamed),
+      activeTrip: renamed(log.activeTrip),
     }));
-    const $ = [
-      {
-        id: newId(),
-        timestamp: new Date().toISOString(),
-        tripCount: D.length,
-        sizeBytes: new Blob([JSON.stringify(Y)]).size,
-        data: Y,
-      },
-      ...zt,
-    ].slice(0, 6);
-    setZt($);
-    if (pt) {
-      const J = await writeBackupToFolder(Y, true);
-      if (!J.success && J.error === "permission") {
-        setRr(true);
-      } else if (J.success) {
-        setRr(false);
-      }
+  };
+  // A copy of the logbook in the connected folder. Like the snapshots it has no photos.
+  const writeFolderCopy = async () => {
+    const log = logbook.getState();
+    if (log.trips.length === 0) {
+      return;
+    }
+    const copy = createBackup({
+      ...log,
+      trips: log.trips.map(withoutPhotos),
+      activeTrip: log.activeTrip && withoutPhotos(log.activeTrip),
+    });
+    const { success, error } = await writeBackupToFolder(copy, true);
+    if (success) {
+      setRr(false);
+      setExternalBackups(await listFolderBackups());
+    } else if (error === "permission") {
+      setRr(true);
     }
   };
   const Re = (D) => {
@@ -1333,8 +951,10 @@ export function App() {
     if (m === "start") {
       if (X) {
         const ge = Re(X);
-        if (ge && ge.end && D > ge.end.value) {
-          const gap = D - ge.end.value;
+        // The reading as the user sees it: a converted one has decimals.
+        const lastOdo = Math.round(ge?.end?.value ?? 0);
+        if (ge && ge.end && D > lastOdo) {
+          const gap = D - lastOdo;
           if (gap > 0) {
             setHn({
               value: D,
@@ -1346,7 +966,7 @@ export function App() {
             });
             setEn({
               gap,
-              lastOdo: ge.end.value,
+              lastOdo,
               currentOdo: D,
               vehicle: X,
               lastTime: ge.end.timestamp,
@@ -1367,6 +987,8 @@ export function App() {
       });
     } else {
       if (!e) {
+        setU(false);
+        showNotification("No active trip to end.", "error");
         return;
       }
       const ge = {
@@ -1375,7 +997,7 @@ export function App() {
         imageUrl: Y,
       };
       const Se = e.start.value;
-      const We = D - Se;
+      const We = Math.round((D - Se) * 100) / 100;
       const notes = Q || e.notes;
       const clientName = clientName_1 || e.clientName;
       const Pe = J || e.tripType || "work";
@@ -1395,14 +1017,8 @@ export function App() {
         tripType: Pe,
         registrationNumber,
       };
-      const _t = s.filter((ne) => !ne.id.startsWith("demo-"));
-      const Kt = [Ne, ..._t];
-      setS(Kt);
-      setE(null);
-      An(Kt);
       setU(false);
-      setVe(Ne);
-      setWs(true);
+      finishTrip(Ne);
     }
   };
   const Gr = (D) => {
@@ -1420,7 +1036,7 @@ export function App() {
       tripType: D.tripType || "work",
       registrationNumber: D.registrationNumber,
     };
-    setE(Q);
+    startTrip(Q);
     setU(false);
   };
   const Ks = () => {
@@ -1472,56 +1088,47 @@ export function App() {
     setU(false);
     setPrefilledValue(null);
   };
-  const ir = (D) => {
-    D?.stopPropagation();
-    setRe(true);
+  const ir = () => {
+    const { id } = e;
+    setQuestion({
+      title: "Discard this trip?",
+      lines: ["The running trip will be deleted. This cannot be undone."],
+      choices: [
+        {
+          label: "Discard Trip",
+          isDanger: true,
+          run: () => {
+            setE((trip) => (trip?.id === id ? null : trip));
+            showNotification("Trip discarded", "success");
+          },
+        },
+      ],
+    });
   };
   const onAddManual = () => {
     setInitialTrip(null);
     setYe(true);
   };
   const onEdit = (D) => {
-    setInitialTrip(D);
+    // A car of the samples must not become one of the user's cars.
+    setInitialTrip(isSampleTrip(D) ? { ...D, registrationNumber: "" } : D);
     setYe(true);
   };
   const qr = (D) => {
-    const Y = s.filter((Q) => Q.id !== D);
-    if (Y.length === 0) {
-      setS(DEMO_TRIPS);
+    if (isSampleTrip({ id: D })) {
+      logbook.change(() => ({ ownData: true }));
     } else {
-      setS(Y);
+      changeTrips((log) => ({ trips: log.trips.filter((Q) => Q.id !== D) }));
     }
     setYe(false);
-    An(Y);
   };
   const Zn = (D) => {
-    if (D.registrationNumber) {
-      onAddVehicle(D.registrationNumber);
-    }
-    let Y = [...s];
-    if (s.some(($) => $.id === D.id)) {
-      Y = s.map(($) => {
-        if ($.id === D.id) {
-          return D;
-        }
-        return $;
-      });
-    } else {
-      Y = Y.filter(($) => !$.id.startsWith("demo-"));
-      Y = [D, ...Y];
-    }
-    setS(Y);
-    An(Y);
-    if (hn) {
-      setTimeout(() => {
-        Gr(hn);
-        setHn(null);
-      }, 100);
-    }
+    const trip = isSampleTrip(D) ? ownTripFromSample(D, newId()) : D;
+    changeTrips((log) => ({ trips: withTrip(log.trips, trip) }));
   };
   const onClose = () => {
     setYe(false);
-    if (hn && !e) {
+    if (hn) {
       Gr(hn);
       setHn(null);
     }
@@ -1542,119 +1149,142 @@ export function App() {
     }
     downloadFile(`easylog_logbook_${localDay()}.csv`, text, "text/csv;charset=utf-8");
   };
+  const downloadBackup = (name, content) =>
+    downloadFile(name, JSON.stringify(content, null, 2), "application/json");
+  const onExportBackup = () =>
+    downloadBackup(`easylog-backup-${localDay()}.json`, createBackup(logbook.getState()));
   const onArchiveAndReset = () => {
-    const D = {
-      timestamp: new Date().toISOString(),
-      history: s,
-      activeTrip: e,
-      settings: {
-        vehicles: a,
-        distanceUnit: b,
-      },
-    };
     try {
-      const Y = new Blob([JSON.stringify(D, null, 2)], {
-        type: "application/json",
-      });
-      const Q = URL.createObjectURL(Y);
-      const $ = document.createElement("a");
-      $.href = Q;
-      $.download = `easylog-archive-${localDay()}.json`;
-      document.body.appendChild($);
-      $.click();
-      document.body.removeChild($);
-      URL.revokeObjectURL(Q);
-      setS(DEMO_TRIPS);
-      setE(null);
-      setA([]);
-      setZt([]);
-      localStorage.clear();
-      localStorage.setItem(TRIPS_KEY, JSON.stringify(DEMO_TRIPS));
-      localStorage.setItem(UNIT_KEY, b);
-      setXe(false);
-      showNotification("System archived and reset successfully.", "success");
+      downloadBackup(
+        `easylog-archive-${localDay()}.json`,
+        createBackup(logbook.getState(), readSettings(localStorage)),
+      );
     } catch {
       alert("Failed to generate archive. Data was NOT reset.");
+      return;
     }
+    logbook.change(() => ({ trips: [], activeTrip: null, snapshots: [] }), { snapshot: "none" });
+    setXe(false);
+    showNotification("System archived and reset successfully.", "success");
   };
-  const onRestoreSnapshot = (D, Y) => {
-    try {
-      if (D.data) {
-        setS(D.data);
-        setE(null);
-        An(D.data);
-        showNotification("Snapshot restored successfully");
-        setXe(false);
-      } else if (Y) {
-        readFolderBackup(D.id).then((Q) => {
-          if (Q) {
-            setS(Q);
-            setE(null);
-            An(Q);
-            showNotification("External snapshot restored");
-            setXe(false);
-          } else {
-            showNotification("Failed to load external file", "error");
-          }
-        });
+  // Restoring always asks first. The current trips are kept as a snapshot, or nothing changes.
+  const askToRestore = (backup, doneText) => {
+    const restore = () => {
+      const isStored = changeTrips((log) => restoreBackup(log, backup), {
+        snapshot: "before",
+        settings: backup.settings,
+      });
+      if (!isStored) {
+        alert(
+          "Nothing was restored. The storage is too full to keep a copy of your current trips.",
+        );
+        return;
       }
-    } catch {
-      showNotification("Failed to restore snapshot", "error");
+      if (backup.settings) {
+        setG(readTrackingMode());
+        setZ(isSwitchedOn(WAKE_LOCK_KEY));
+        setG_1(isSwitchedOn(HIGH_ACCURACY_KEY));
+        setTe(loadBluetoothConfig());
+        setSe(localStorage.getItem(PASSENGER_MODE_KEY) === "true");
+      }
+      setXe(false);
+      showNotification(doneText, "success");
+    };
+    setQuestion({
+      title: "Restore this backup?",
+      lines: describeRestore(logbook.getState(), backup),
+      choices: [{ label: "Restore", run: restore }],
+    });
+  };
+  const snapshotFile = ({ timestamp, data, unit }) => ({
+    ...createBackup({ trips: data, activeTrip: null, vehicles: [], unit }),
+    timestamp,
+  });
+  const onRestoreSnapshot = async (D, Y) => {
+    const backup = readBackup(Y ? await readFolderBackup(D.id) : snapshotFile(D));
+    if (backup) {
+      askToRestore(backup, Y ? "External snapshot restored" : "Snapshot restored successfully");
+    } else {
+      showNotification("Failed to load external file", "error");
     }
   };
   const onDownloadSnapshot = async (D) => {
-    let D_data = D.data;
-    if (!D_data || D_data.length === 0) {
-      D_data = (await readFolderBackup(D.id)) || [];
+    const content = D.data ? snapshotFile(D) : await readFolderBackup(D.id);
+    if (content) {
+      downloadBackup(`easylog-snapshot-${localDay(new Date(D.timestamp))}.json`, content);
+    } else {
+      showNotification("Failed to load external file", "error");
     }
-    const Q = new Blob([JSON.stringify(D_data, null, 2)], {
-      type: "application/json",
-    });
-    const $ = URL.createObjectURL(Q);
-    const J = document.createElement("a");
-    J.href = $;
-    J.download = `easylog-snapshot-${D.timestamp.split("T")[0]}.json`;
-    document.body.appendChild(J);
-    J.click();
-    document.body.removeChild(J);
-    URL.revokeObjectURL($);
   };
-  const onRestoreFile = (D) => {
-    const Y = new FileReader();
-    Y.onload = (Q) => {
-      var X;
-      try {
-        const ge = Q.target?.result;
-        const Se = JSON.parse(ge);
-        if (Se.history || Se.activeTrip) {
-          if (Se.history && Array.isArray(Se.history)) {
-            setS(Se.history);
-          }
-          if (Se.activeTrip) {
-            setE(Se.activeTrip);
-          } else {
-            setE(null);
-          }
-          if (Se.settings?.vehicles && Array.isArray(Se.settings.vehicles)) {
-            setA(Se.settings.vehicles);
-          }
-          if ((X = Se.settings) != null && X.distanceUnit) {
-            setB(Se.settings.distanceUnit);
-          }
-          showNotification("Full archive restored successfully", "success");
-        } else if (Array.isArray(Se)) {
-          setS(Se);
-          setE(null);
-          showNotification("Trips restored successfully", "success");
-        } else {
-          throw new Error("Unknown file format");
-        }
-        setXe(false);
-      } catch {
-        alert("Invalid backup file format.");
+  const onRestoreFile = async (D) => {
+    const backup = readBackup(
+      await D.text()
+        .then(JSON.parse)
+        .catch(() => null),
+    );
+    if (backup) {
+      askToRestore(
+        backup,
+        backup.settings ? "Full archive restored successfully" : "Trips restored successfully",
+      );
+    } else {
+      alert("Invalid backup file format.");
+    }
+  };
+  // Saved numbers are never relabelled without asking.
+  const onDistanceUnitChange = (unit) => {
+    const { trips, activeTrip, unit: current } = logbook.getState();
+    if (unit === current) {
+      return;
+    }
+    const count = trips.length + (activeTrip ? 1 : 0);
+    if (count === 0) {
+      logbook.change(() => ({ unit }));
+      return;
+    }
+    const [from, to] = unit === "mi" ? ["kilometers", "miles"] : ["miles", "kilometers"];
+    const convert = () => {
+      const isStored = changeTrips(
+        (log) => ({
+          unit,
+          trips: log.trips.map((trip) => convertTrip(trip, log.unit, unit)),
+          activeTrip: convertTrip(log.activeTrip, log.unit, unit),
+        }),
+        { snapshot: "before" },
+      );
+      if (isStored) {
+        showNotification(`Saved trips converted to ${to}`, "success");
+      } else {
+        alert("Nothing was converted. The storage is too full to keep a copy of your trips.");
       }
     };
-    Y.readAsText(D);
+    setQuestion({
+      title: `Switch to ${to}?`,
+      lines: [
+        `${count === 1 ? "1 trip is" : `${count} trips are`} saved in ${from}.`,
+        "Converting changes the distances and odometer readings. A snapshot is taken first.",
+        `Keep the numbers only if they were always meant as ${to}.`,
+      ],
+      choices: [
+        { label: `Convert to ${to}`, run: convert },
+        {
+          label: "Keep the numbers, change the label",
+          run: () => {
+            logbook.change(() => ({ unit }));
+            showNotification(`Saved numbers now count as ${to}`, "success");
+          },
+        },
+      ],
+    });
+  };
+  const onConnectFolder = async () => {
+    if (!(await connectBackupFolder())) {
+      return false;
+    }
+    await writeFolderCopy();
+    await loadBackupFolder();
+    showNotification("Backup folder connected", "success");
+    return true;
   };
   const onDisconnectFolder = async () => {
     await disconnectBackupFolder();
@@ -1760,6 +1390,7 @@ export function App() {
         </div>
       </header>
       <main className="max-w-md mx-auto px-4 py-6 space-y-6">
+        <StorageBanner saving={saving} onOpenBackup={() => sr("data")} />
         {!Ql && overdueVehicles.length > 0 && (
           <CalibrationDueBanner
             overdueVehicles={overdueVehicles}
@@ -1870,7 +1501,7 @@ export function App() {
                         Started at
                       </div>
                       <div className="text-xl font-mono font-bold text-gray-800">
-                        {e.start.value.toLocaleString()} {b}
+                        {formatOdometer(e.start.value)} {b}
                       </div>
                       {!e.start.imageUrl && (
                         <div className="text-[10px] text-gray-400 mt-1 font-medium bg-gray-100 px-1 rounded inline-block">
@@ -2011,6 +1642,7 @@ export function App() {
         </section>
         <TripList
           trips={s}
+          sampleTrips={ownData ? [] : SAMPLE_TRIPS}
           activeTrip={e}
           onExport={onExport}
           onEdit={onEdit}
@@ -2072,14 +1704,26 @@ export function App() {
       {Ws && (
         <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4 backdrop-blur-sm animate-fade-in">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden p-6 space-y-5">
-            <div className="flex items-center justify-center text-green-600 mb-2">
-              <div className="bg-green-100 p-3 rounded-full">
-                <CircleCheck size={32} />
-              </div>
+            <div className="flex items-center justify-center mb-2">
+              {saving === "full" ? (
+                <div className="text-red-600 bg-red-100 p-3 rounded-full">
+                  <CircleAlert size={32} />
+                </div>
+              ) : (
+                <div className="text-green-600 bg-green-100 p-3 rounded-full">
+                  <CircleCheck size={32} />
+                </div>
+              )}
             </div>
             <div className="text-center">
-              <h3 className="text-xl font-bold text-gray-800">Trip Saved!</h3>
-              <p className="text-gray-500 text-sm mt-1">Your trip has been logged successfully.</p>
+              <h3 className="text-xl font-bold text-gray-800">
+                {saving === "full" ? "Trip Not Saved Yet" : "Trip Saved!"}
+              </h3>
+              <p className="text-gray-500 text-sm mt-1">
+                {saving === "full"
+                  ? "The storage is full. Keep the app open and make room first."
+                  : "Your trip has been logged successfully."}
+              </p>
             </div>
             <div className="space-y-3 pt-2">
               <button
@@ -2110,9 +1754,9 @@ export function App() {
           distanceUnit={b}
         />
       )}
-      {T && e && (
+      {e && T === e.id && (
         <TripSummaryModal
-          isOpen={T}
+          isOpen
           trip={e}
           trackedDistance={R}
           durationSeconds={durationSeconds}
@@ -2120,7 +1764,7 @@ export function App() {
           distanceUnit={b}
           allTrips={s}
           onSave={onSave}
-          onCancel={() => setT(false)}
+          onCancel={() => setT(null)}
         />
       )}
       {u && (
@@ -2153,10 +1797,11 @@ export function App() {
         externalBackups={externalBackups}
         hasExternalStorage={pt}
         connectedFolderName={connectedFolderName}
-        onConnectFolder={connectBackupFolder}
+        onConnectFolder={onConnectFolder}
         onRefreshExternal={() => listFolderBackups().then(setExternalBackups)}
         onRestoreSnapshot={onRestoreSnapshot}
         onDownloadSnapshot={onDownloadSnapshot}
+        onExportBackup={s.length > 0 || e ? onExportBackup : null}
         onRestoreFile={onRestoreFile}
         installPrompt={un}
         onInstall={onInstall}
@@ -2166,7 +1811,7 @@ export function App() {
         onDeleteVehicle={onDeleteVehicle}
         onEditVehicle={onEditVehicle}
         distanceUnit={b}
-        onDistanceUnitChange={setB}
+        onDistanceUnitChange={onDistanceUnitChange}
         onDisconnectFolder={onDisconnectFolder}
         trackingMode={g}
         onTrackingModeChange={setG}
@@ -2211,9 +1856,7 @@ export function App() {
           unverifiedTrips={unverifiedTrips}
           vehicles={a}
           distanceUnit={b}
-          onCommitTrip={onCommitTrip}
-          onCommitAll={onCommitAll}
-          onUpdateTrip={Zn}
+          onCommitTrips={onCommitTrips}
           onDeleteTrip={qr}
           onViewMap={onViewMap}
           onOpenFullEditor={(D) => {
@@ -2228,10 +1871,10 @@ export function App() {
         <RouteMapModal
           isOpen={be}
           onClose={() => setBe(false)}
-          trip={je || e || (s.length > 0 ? s[0] : null)}
+          trip={mapTrip}
           allTrips={s}
           distanceUnit={b}
-          onUpdateTrip={onUpdateTrip}
+          onUpdateTrip={mapTrip && isSampleTrip(mapTrip) ? null : onUpdateTrip}
           showNotification={showNotification}
         />
       )}
@@ -2251,6 +1894,7 @@ export function App() {
           showNotification={showNotification}
         />
       )}
+      {question && <ConfirmDialog {...question} onClose={() => setQuestion(null)} />}
       <OfflineBanner />
     </div>
   );

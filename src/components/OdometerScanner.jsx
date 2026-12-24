@@ -22,7 +22,8 @@ import {
 import { analyzeOdometerImage } from "../services/odometerAi";
 import { getPermissionHelp, requestCameraPermission } from "../services/permissions";
 import { isStandaloneApp } from "../services/platform";
-import { compressOdometerPhoto } from "../utils/image";
+import { formatOdometer } from "../utils/format";
+import { compressOdometerPhoto, toStoredPhoto } from "../utils/image";
 import { parseOdometer } from "../utils/odometer";
 
 export const OdometerScanner = ({
@@ -52,13 +53,14 @@ export const OdometerScanner = ({
   const cameraRequestRef = useRef(0); // goes up when the camera is started or stopped
   const analysisRef = useRef(0); // goes up when an earlier AI answer is no longer wanted
   const typedByDriverRef = useRef(false); // true while the reading is one the driver typed
+  const photoToStoreRef = useRef(""); // the smaller copy of the photo on screen
   const [me, setMe] = useState(null);
   const startingReading = prefilledValue ? prefilledValue.toString() : "";
   const [O, setO] = useState(startingReading);
   const [C, setC] = useState(initialData?.notes || "");
   const [te, setTe] = useState(initialData?.clientName || "");
   const [se, setSe] = useState(initialData?.tripType || "work");
-  const [ae, setAe] = useState("");
+  const [ae, setAe] = useState(initialData?.registrationNumber || "");
   const [_e, set_e] = useState(null);
   const [Ze, setZe] = useState(false);
   const [ze, setZe_1] = useState(typeof navigator !== "undefined" ? navigator.onLine : true);
@@ -205,6 +207,7 @@ export const OdometerScanner = ({
     }
     xt.drawImage(ueRef_current, 0, 0, Ie, De);
     const Bt = pt.toDataURL("image/jpeg", 0.85);
+    photoToStoreRef.current = toStoredPhoto(pt, Ie, De);
     Ge();
     clearReading();
     setG(Bt);
@@ -242,15 +245,14 @@ export const OdometerScanner = ({
     };
   }, [g, me, _e, b]);
   useEffect(() => {
-    if (mode === "end" && initialData) {
-      setTe(initialData.clientName || "");
-      setC(initialData.notes || "");
-      setSe(initialData.tripType || "work");
-      setAe(initialData.registrationNumber || "");
-    } else if ((mode === "start" && vehicles.length === 1) || (vehicles.length > 0 && !ae)) {
+    // The running trip brings its car along. It must not come back when another car is added.
+    if (initialData) {
+      return;
+    }
+    if ((mode === "start" && vehicles.length === 1) || (vehicles.length > 0 && !ae)) {
       setAe(vehicles[0]);
     }
-  }, [mode, initialData, vehicles]);
+  }, [mode, vehicles]);
   const de = async (we) => {
     if (!navigator.onLine) {
       setB(false);
@@ -300,9 +302,10 @@ export const OdometerScanner = ({
       clearReading();
       setZe(false);
       try {
-        const pt = await compressOdometerPhoto(Ie);
-        setG(pt);
-        de(pt);
+        const { photo, photoToStore } = await compressOdometerPhoto(Ie);
+        photoToStoreRef.current = photoToStore;
+        setG(photo);
+        de(photo);
       } catch {
         setB(false);
         set_e("Failed to process image file.");
@@ -349,9 +352,9 @@ export const OdometerScanner = ({
       set_e("Please enter a valid reading.");
       return;
     }
-    if (mode === "end" && initialData && we < initialData.start.value) {
+    if (mode === "end" && initialData && we < Math.round(initialData.start.value)) {
       set_e(
-        `Value cannot be less than start (${initialData.start.value.toLocaleString()} ${distanceUnit})`,
+        `Value cannot be less than start (${formatOdometer(initialData.start.value)} ${distanceUnit})`,
       );
       return;
     }
@@ -361,7 +364,7 @@ export const OdometerScanner = ({
     }
     if (g || Ze || rt) {
       Ge();
-      onScanComplete(we, g || "", C, te, se, Ie);
+      onScanComplete(we, g ? photoToStoreRef.current : "", C, te, se, Ie);
     }
   };
   const rt = !isNaN(parseInt(O, 10)) && parseInt(O, 10) > 0;
@@ -637,7 +640,7 @@ export const OdometerScanner = ({
                     <div>
                       <span className="text-[10px] text-indigo-400 block">Start Odometer</span>
                       <span className="font-mono font-bold text-indigo-950">
-                        {initialData.start.value.toLocaleString()} {distanceUnit}
+                        {formatOdometer(initialData.start.value)} {distanceUnit}
                       </span>
                     </div>
                   </div>

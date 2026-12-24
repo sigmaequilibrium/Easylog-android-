@@ -241,9 +241,7 @@ export const listFolderBackups = async () => {
         o.push({
           id: a,
           timestamp: new Date(u.lastModified).toISOString(),
-          tripCount: 0,
           sizeBytes: u.size,
-          data: [],
         });
       }
     }

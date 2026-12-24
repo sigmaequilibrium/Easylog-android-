@@ -88,6 +88,7 @@ export const SettingsModal = ({
   onRefreshExternal,
   onRestoreSnapshot,
   onDownloadSnapshot,
+  onExportBackup,
   onRestoreFile,
   installPrompt,
   onInstall,
@@ -1563,13 +1564,14 @@ export const SettingsModal = ({
                   Instant JSON Export & Import
                 </h3>
                 <p className="text-[11px] text-gray-500">
-                  Export your full trip history to a JSON file or restore from a previous backup.
+                  Export your full trip history with its photos to a JSON file, or restore from a
+                  previous backup.
                 </p>
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => backups.length > 0 && onDownloadSnapshot(backups[0])}
-                    disabled={backups.length === 0}
+                    onClick={onExportBackup}
+                    disabled={!onExportBackup}
                     className="py-2.5 px-3 bg-white border border-gray-300 hover:border-gray-400 text-gray-800 text-xs font-bold rounded-xl transition flex items-center justify-center shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Download size={14} className="mr-1.5 text-emerald-600" />
@@ -1609,6 +1611,9 @@ export const SettingsModal = ({
                     </button>
                   </div>
                 </div>
+                <p className="text-[11px] text-gray-500">
+                  A snapshot is a copy of all trips without their photos.
+                </p>
                 <div className="space-y-2 max-h-44 overflow-y-auto">
                   {(oe === "external" ? externalBackups : backups).length === 0 ? (
                     <div className="text-center py-6 border-2 border-dashed border-gray-200 rounded-xl text-gray-400 text-xs bg-gray-50/50">
@@ -1634,7 +1639,10 @@ export const SettingsModal = ({
                             })}
                           </div>
                           <div className="text-[10px] text-gray-500 mt-0.5">
-                            {re.tripCount} trip{re.tripCount === 1 ? "" : "s"} • {ve(re.sizeBytes)}
+                            {/* A file in the folder is only read when it is restored. */}
+                            {re.tripCount !== undefined &&
+                              `${re.tripCount} trip${re.tripCount === 1 ? "" : "s"} • `}
+                            {ve(re.sizeBytes)}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -1668,7 +1676,9 @@ export const SettingsModal = ({
                 {!ft && (
                   <div className="flex items-center justify-between">
                     <p className="text-[11px] text-red-700 leading-snug pr-3">
-                      Export a safe backup file and clear trip log records from this browser.
+                      Export a safe backup file with all trips and settings, then clear the trips,
+                      the running trip and the snapshots from this browser. Your cars and settings
+                      stay.
                     </p>
                     <button
                       type="button"

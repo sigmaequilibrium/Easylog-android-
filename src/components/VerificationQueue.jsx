@@ -16,6 +16,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { formatDistance, formatOdometer } from "../utils/format";
 
 const TRIP_PURPOSES = [
   "Client Meeting",
@@ -33,9 +34,7 @@ export const VerificationQueue = ({
   unverifiedTrips,
   vehicles,
   distanceUnit = "km",
-  onCommitTrip,
-  onCommitAll,
-  onUpdateTrip,
+  onCommitTrips,
   onDeleteTrip,
   onViewMap,
   onOpenFullEditor,
@@ -71,35 +70,25 @@ export const VerificationQueue = ({
       };
     });
   };
+  // What was typed for a trip, as it is stored.
+  const editsOf = (H, U) => ({
+    tripType: U.tripType,
+    notes: U.notes.trim() || undefined,
+    clientName: U.clientName.trim() || undefined,
+    registrationNumber: U.registrationNumber.trim() || H.registrationNumber,
+  });
   const _ = (H) => {
-    const U = G(H);
-    const q = {
-      ...H,
-      tripType: U.tripType,
-      notes: U.notes.trim() || undefined,
-      clientName: U.clientName.trim() || undefined,
-      registrationNumber: U.registrationNumber.trim() || H.registrationNumber,
-      verificationStatus: "verified",
-    };
-    onCommitTrip(q);
-    showNotification(`Trip (${q.distance} ${distanceUnit}) committed to logbook!`, "success");
+    onCommitTrips({ [H.id]: editsOf(H, G(H)) });
+    showNotification(
+      `Trip (${formatDistance(H.distance)} ${distanceUnit}) committed to logbook!`,
+      "success",
+    );
   };
   const v = () => {
     if (unverifiedTrips.length !== 0) {
-      unverifiedTrips.forEach((H) => {
-        if (g[H.id]) {
-          const U = g[H.id];
-          onUpdateTrip({
-            ...H,
-            tripType: U.tripType,
-            notes: U.notes.trim() || undefined,
-            clientName: U.clientName.trim() || undefined,
-            registrationNumber: U.registrationNumber.trim() || H.registrationNumber,
-            verificationStatus: "verified",
-          });
-        }
-      });
-      onCommitAll();
+      onCommitTrips(
+        Object.fromEntries(unverifiedTrips.map((H) => [H.id, g[H.id] ? editsOf(H, g[H.id]) : {}])),
+      );
       showNotification(
         `All ${unverifiedTrips.length} trips verified and committed to official logbook!`,
         "success",
@@ -155,7 +144,7 @@ export const VerificationQueue = ({
             <span className="font-semibold text-amber-950">
               Total Pending:{" "}
               <strong className="font-mono text-amber-900">
-                {F.toLocaleString()} {distanceUnit}
+                {formatDistance(F)} {distanceUnit}
               </strong>
             </span>
             <span className="text-gray-300">•</span>
@@ -230,7 +219,7 @@ export const VerificationQueue = ({
                         {H.registrationNumber || vehicles[0] || "CAR"}
                       </span>
                       <span className="text-sm font-bold text-indigo-700 font-mono">
-                        {H.distance} {distanceUnit}
+                        {formatDistance(H.distance)} {distanceUnit}
                       </span>
                     </div>
                   </div>
@@ -253,7 +242,7 @@ export const VerificationQueue = ({
                       <div className="text-[10px] text-gray-500 truncate flex items-center mt-0.5">
                         <MapPin size={10} className="mr-1 text-indigo-500 shrink-0" />
                         <span className="truncate">
-                          {H.startLocation?.address || `Odometer: ${H.start.value}`}
+                          {H.startLocation?.address || `Odometer: ${formatOdometer(H.start.value)}`}
                         </span>
                       </div>
                     </div>
@@ -276,7 +265,7 @@ export const VerificationQueue = ({
                         <MapPin size={10} className="mr-1 text-rose-500 shrink-0" />
                         <span className="truncate">
                           {H.endLocation?.address ||
-                            (H.end ? `Odometer: ${H.end.value}` : "Destination")}
+                            (H.end ? `Odometer: ${formatOdometer(H.end.value)}` : "Destination")}
                         </span>
                       </div>
                     </div>

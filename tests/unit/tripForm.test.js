@@ -2,6 +2,7 @@ process.env.TZ = "Australia/Sydney";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { formToTrip, tripToForm } from "../../src/services/tripForm.js";
+import { convertTrip } from "../../src/utils/units.js";
 import { trip } from "../trip.js";
 
 const edit = (opened, changes, newest) =>
@@ -27,6 +28,13 @@ test("editing only the note changes nothing else", () => {
     const result = edit(opened, { notes: "new note" });
     assert.deepEqual(stored(result), { trip: { ...opened, notes: "new note" } });
   }
+});
+
+test("a converted trip keeps its exact numbers", () => {
+  const miles = convertTrip(trip({ from: 45200, distance: 45 }), "km", "mi");
+  assert.equal(tripToForm(miles).startOdometer, "28086");
+  const personal = edit(miles, { tripType: "personal" }).trip;
+  assert.deepEqual(stored(personal), { ...miles, tripType: "personal" });
 });
 
 test("a corrected reading gives the new distance", () => {

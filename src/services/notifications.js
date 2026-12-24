@@ -210,16 +210,14 @@ export const sendTestNotification = async (e, t = "km") => {
     return showPushNotification(
       "⚠️ Test: ATO Calibration Reminder",
       {
-        body: "ABC-123: Monthly odometer calibration is due. Tap to align physical dashboard with logbook.",
+        body: "TEST-CAR: Monthly odometer calibration is due. Tap to align physical dashboard with logbook.",
         icon: "/pwa-192x192.png",
         badge: "/apple-touch-icon.png",
         tag: "easylog-test-calibration",
         renotify: true,
-        data: {
-          vehicleReg: "ABC-123",
-        },
       },
-      () => openCalibrationDialog("ABC-123"),
+      // Without a car the dialog opens with the first one of the user.
+      () => openCalibrationDialog(),
     );
   }
   const s = {

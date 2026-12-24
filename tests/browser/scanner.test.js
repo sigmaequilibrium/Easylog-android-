@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { openApp, root, stored, trip } from "./app.js";
+import { openApp, root, runningTrip, stored, trip } from "./app.js";
 
 const cameraMode = {
   easylog_vehicles: ["CAR-1"],
@@ -146,5 +146,23 @@ test("calibration says so when the AI cannot read the photo", async () => {
     await page.getByRole("button", { name: /Snap Dashboard Photo/ }).click();
     await choosePhoto(page);
     await page.getByText(/Could not detect an odometer reading/).waitFor();
+  });
+});
+
+test("a car added at the end of a trip stays, with the client and the notes", async () => {
+  const activeTrip = runningTrip({ trackingMode: "camera", from: 85010 });
+  await openApp({ storage: { ...cameraMode, easylog_active_trip: activeTrip } }, async (page) => {
+    await page.getByRole("button", { name: /End Trip/ }).click();
+    await page.getByRole("button", { name: /Enter Odometer Reading Manually/ }).click();
+    await readingField(page).fill("85030");
+    await page.getByPlaceholder("Enter client name...").fill("Smith");
+    await page.getByPlaceholder(/Client meeting/).fill("Quote");
+    await page.locator("div.fixed select").selectOption("__NEW__");
+    await page.getByPlaceholder("Enter Registration").fill("van-2");
+    await page.locator("div.fixed button:has(svg.lucide-check)").first().click();
+    await page.getByRole("button", { name: "Confirm Reading" }).click();
+    await page.getByRole("heading", { name: "Trip Saved!" }).waitFor();
+    const [{ registrationNumber, clientName, notes }] = await stored(page, "easylog_trips");
+    assert.deepEqual([registrationNumber, clientName, notes], ["VAN-2", "Smith", "Quote"]);
   });
 });

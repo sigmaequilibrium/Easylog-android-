@@ -12,7 +12,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { formatDuration } from "../utils/format";
+import { formatDuration, formatOdometer } from "../utils/format";
 
 export const LiveTrackingHud = ({
   trip,
@@ -129,7 +129,7 @@ export const LiveTrackingHud = ({
           </span>
         )}
         <span className="text-xs font-mono text-gray-300 bg-gray-800/80 px-2.5 py-1 rounded-lg border border-gray-700 ml-auto">
-          Start Odo: {trip.start.value.toLocaleString()} {distanceUnit}
+          Start Odo: {formatOdometer(trip.start.value)} {distanceUnit}
         </span>
       </div>
       <div className="bg-white/5 rounded-xl p-3 border border-white/5 space-y-2">

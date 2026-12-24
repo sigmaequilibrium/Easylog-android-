@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import { Briefcase, Check, MapPin, Navigation, Sparkles, User, X, Zap } from "lucide-react";
 import { predictTripTag } from "../services/tripPrediction";
+import { formatDistance, formatOdometer } from "../utils/format";
 
 if (typeof window !== "undefined" && L && L.DomUtil && !L.DomUtil._safeGetPositionPatched) {
   const e = L.DomUtil.getPosition;
@@ -38,7 +39,8 @@ export const RouteMapModal = ({
   const [_, set_] = useState(false);
   const [T, setT] = useState(false);
   useEffect(() => {
-    if (!trip || !isOpen) {
+    // Without onUpdateTrip the trip is a sample, which has no tags.
+    if (!trip || !isOpen || !onUpdateTrip) {
       return;
     }
     let U = false;
@@ -195,7 +197,7 @@ export const RouteMapModal = ({
         })
           .addTo(bRef_current)
           .bindPopup(
-            `<b>Trip Start</b><br>${trip.startLocation?.address || "Start Location"}<br>Odo: ${trip.start.value} ${distanceUnit}`,
+            `<b>Trip Start</b><br>${trip.startLocation?.address || "Start Location"}<br>Odo: ${formatOdometer(trip.start.value)} ${distanceUnit}`,
           );
       }
       if (Le && me) {
@@ -205,7 +207,7 @@ export const RouteMapModal = ({
         })
           .addTo(bRef_current)
           .bindPopup(
-            `<b>Destination</b><br>${trip.endLocation?.address || "End Location"}<br>Odo: ${trip.end?.value || "N/A"} ${distanceUnit}`,
+            `<b>Destination</b><br>${trip.endLocation?.address || "End Location"}<br>Odo: ${trip.end ? formatOdometer(trip.end.value) : "N/A"} ${distanceUnit}`,
           );
       }
       if (trip.routeCoordinates && trip.routeCoordinates.length > 1) {
@@ -256,7 +258,7 @@ export const RouteMapModal = ({
           })
             .addTo(bRef_current)
             .bindPopup(
-              `<b>${(Oe.tripType || "work").toUpperCase()} Trip</b><br>${Oe.startLocation?.address || ""}<br>${Oe.distance || 0} ${distanceUnit}`,
+              `<b>${(Oe.tripType || "work").toUpperCase()} Trip</b><br>${Oe.startLocation?.address || ""}<br>${formatDistance(Oe.distance)} ${distanceUnit}`,
             );
         }
         if (Je && vt) {
@@ -344,7 +346,8 @@ export const RouteMapModal = ({
               </div>
               <p className="text-[11px] text-gray-400">
                 {new Date(trip.start.timestamp).toLocaleDateString()} •{" "}
-                {trip.registrationNumber || "Vehicle"} • {trip.distance || 0} {distanceUnit}
+                {trip.registrationNumber || "Vehicle"} • {formatDistance(trip.distance)}{" "}
+                {distanceUnit}
               </p>
             </div>
           </div>
@@ -399,12 +402,20 @@ export const RouteMapModal = ({
             </button>
           </div>
           <div className="absolute top-3 left-3 z-10 bg-black/75 backdrop-blur-md text-white px-3 py-1.5 rounded-xl shadow-lg border border-white/10 text-xs font-mono flex items-center space-x-1.5">
-            <span className="text-emerald-400 font-bold text-sm">{trip.distance || 0}</span>
+            <span className="text-emerald-400 font-bold text-sm">
+              {formatDistance(trip.distance)}
+            </span>
             <span className="text-gray-300 font-sans uppercase text-[10px]">{distanceUnit}</span>
           </div>
         </div>
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs text-gray-700">
-          <div className="bg-gradient-to-r from-purple-50 via-indigo-50/70 to-blue-50 border border-indigo-100 rounded-2xl p-4 space-y-3 shadow-xs">
+          <div
+            className={
+              onUpdateTrip
+                ? "bg-gradient-to-r from-purple-50 via-indigo-50/70 to-blue-50 border border-indigo-100 rounded-2xl p-4 space-y-3 shadow-xs"
+                : "hidden"
+            }
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2 text-indigo-900 font-bold text-xs">
                 <div className="p-1 bg-indigo-600 text-white rounded-lg">
@@ -497,7 +508,7 @@ export const RouteMapModal = ({
                 {trip.startLocation?.address || "Start Coordinates Logged"}
               </p>
               <div className="text-[10px] text-gray-500 font-mono">
-                Odometer: {trip.start.value.toLocaleString()} {distanceUnit}
+                Odometer: {formatOdometer(trip.start.value)} {distanceUnit}
               </div>
             </div>
             <div className="p-3 bg-gray-50 border border-gray-200 rounded-2xl space-y-1">
@@ -510,11 +521,11 @@ export const RouteMapModal = ({
               </p>
               <div className="text-[10px] text-gray-500 font-mono">
                 Odometer:{" "}
-                {trip.end ? `${trip.end.value.toLocaleString()} ${distanceUnit}` : "In progress"}
+                {trip.end ? `${formatOdometer(trip.end.value)} ${distanceUnit}` : "In progress"}
               </div>
             </div>
           </div>
-          <div className="flex items-center justify-between pt-1">
+          <div className={onUpdateTrip ? "flex items-center justify-between pt-1" : "hidden"}>
             <span className="text-[11px] font-semibold text-gray-500">Quick Change:</span>
             <div className="flex items-center space-x-2">
               <button

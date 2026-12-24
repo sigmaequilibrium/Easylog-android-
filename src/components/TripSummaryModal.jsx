@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Briefcase, Check, Clock, Gauge, MapPin, PenLine, Sparkles, User, X } from "lucide-react";
 import { isPlaceholderAddress, reverseGeocode } from "../services/geocoding";
 import { predictTripTag } from "../services/tripPrediction";
-import { formatDuration } from "../utils/format";
+import { formatDuration, formatOdometer } from "../utils/format";
 
 export const TripSummaryModal = ({
   isOpen,
@@ -92,7 +92,7 @@ export const TripSummaryModal = ({
     setY(be);
     const _e = parseInt(be, 10);
     if (!isNaN(_e) && _e >= trip.start.value) {
-      setM((_e - trip.start.value).toString());
+      setM((Math.round((_e - trip.start.value) * 100) / 100).toString());
     }
   };
   const C = () => {
@@ -196,7 +196,7 @@ export const TripSummaryModal = ({
               <div className="bg-white p-2.5 rounded-lg border border-gray-100">
                 <div className="text-[10px] text-gray-400 uppercase font-semibold">Start</div>
                 <div className="text-base font-mono font-bold text-gray-800">
-                  {trip.start.value.toLocaleString()}
+                  {formatOdometer(trip.start.value)}
                 </div>
               </div>
               <div className="bg-white p-2.5 rounded-lg border border-indigo-200 shadow-xs">

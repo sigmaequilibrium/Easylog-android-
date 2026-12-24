@@ -1,3 +1,4 @@
+import { GEMINI_KEY } from "../constants/storageKeys";
 import { isNativePlatform } from "./platform";
 
 const ODOMETER_PROMPT = `You are an expert vehicle odometer and instrument cluster reader.
@@ -9,7 +10,7 @@ Rules:
 3. If no odometer or numbers can be identified, set 'mileage' to 0.`;
 
 const getGeminiApiKey = () =>
-  localStorage.getItem("easylog_gemini_key") || import.meta.env?.VITE_GEMINI_API_KEY || "";
+  localStorage.getItem(GEMINI_KEY) || import.meta.env?.VITE_GEMINI_API_KEY || "";
 
 async function readOdometerWithGemini(image) {
   const t = getGeminiApiKey();

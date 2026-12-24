@@ -18,10 +18,13 @@ import {
   Plus,
   User,
 } from "lucide-react";
+import { isSampleTrip } from "../services/sampleTrips";
 import { isWithinDays } from "../utils/dates";
+import { formatDistance, formatOdometer } from "../utils/format";
 
 export const TripList = ({
   trips,
+  sampleTrips = [],
   activeTrip,
   onExport,
   onEdit,
@@ -85,7 +88,7 @@ export const TripList = ({
       tripsInOtherVehicles,
     };
   }, [v, trips, filterRego]);
-  const F = v.filter((S) => {
+  const matchesType = (S) => {
     switch (filterType) {
       case "unverified":
         return S.verificationStatus === "pending";
@@ -94,8 +97,13 @@ export const TripList = ({
       default:
         return filterType === "all" || (S.tripType || "work") === filterType;
     }
-  });
-  const R = [...F].sort(
+  };
+  const F = v.filter(matchesType);
+  // The samples are only shown. They are no part of any number, export or list of cars.
+  const samples = sampleTrips.filter(
+    (S) => matchesType(S) && isWithinDays(S.start.timestamp, startDate, endDate),
+  );
+  const R = [...F, ...samples].sort(
     (S, K) => new Date(K.start.timestamp).getTime() - new Date(S.start.timestamp).getTime(),
   );
   const W = () => {
@@ -236,14 +244,14 @@ export const TripList = ({
                 <div className="text-[10px] text-gray-400 uppercase tracking-wide mt-1">Trips</div>
               </div>
               <div>
-                <div className="text-xl font-bold">{T.totalDist.toLocaleString()}</div>
+                <div className="text-xl font-bold">{formatDistance(T.totalDist)}</div>
                 <div className="text-[10px] text-gray-400 uppercase tracking-wide mt-1">
                   Total {H}
                 </div>
               </div>
               <div>
                 <div className="text-xl font-bold text-indigo-400">
-                  {T.workDist.toLocaleString()}
+                  {formatDistance(T.workDist)}
                 </div>
                 <div className="text-[10px] text-gray-400 uppercase tracking-wide mt-1">
                   Work {H}
@@ -268,7 +276,7 @@ export const TripList = ({
                       {T.pendingCount} unverified trip
                       {T.pendingCount === 1 ? "" : "s"}
                     </strong>{" "}
-                    ({T.pendingDist.toLocaleString()} {H})
+                    ({formatDistance(T.pendingDist)} {H})
                   </span>
                 </div>
                 {onOpenVerificationQueue && (
@@ -432,7 +440,13 @@ export const TripList = ({
           )}
         </div>
       </div>
-      {trips.length === 0 && (
+      {samples.length > 0 && (
+        <p className="px-1 text-sm text-gray-600">
+          These are sample trips. They are not counted and not exported. They go away with your
+          first car or trip.
+        </p>
+      )}
+      {trips.length === 0 && samples.length === 0 && (
         <div className="flex flex-col items-center justify-center py-12 text-gray-400 bg-white rounded-xl border border-dashed border-gray-300">
           <FileText size={48} className="mb-4 opacity-20" />
           <p className="font-semibold text-gray-600">No completed trips in logbook yet.</p>
@@ -503,7 +517,8 @@ export const TripList = ({
         </div>
       )}
       {R.map((S) => {
-        const K = S.verificationStatus === "pending";
+        const isSample = isSampleTrip(S);
+        const K = S.verificationStatus === "pending" && !isSample;
         return (
           <div
             key={S.id}
@@ -513,6 +528,11 @@ export const TripList = ({
               <div className="flex justify-between items-start mb-3">
                 <div className="flex flex-col gap-1 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
+                    {isSample && (
+                      <span className="text-[10px] font-bold uppercase text-purple-800 bg-purple-100 px-2 py-0.5 rounded-full border border-purple-300">
+                        Sample
+                      </span>
+                    )}
                     {K && (
                       <button
                         type="button"
@@ -588,7 +608,7 @@ export const TripList = ({
                 <div className="text-right shrink-0 pl-2">
                   <div className="flex flex-col items-end">
                     <div className="text-xl font-bold text-indigo-600">
-                      {S.distance?.toLocaleString()}{" "}
+                      {formatDistance(S.distance)}{" "}
                       <span className="text-sm font-normal text-gray-500">{distanceUnit}</span>
                     </div>
                     {/* Without a mouse there is no hover, so touch screens always show the buttons. */}
@@ -631,7 +651,7 @@ export const TripList = ({
                   <div className="text-gray-400 text-xs uppercase tracking-wider font-semibold">
                     Start
                   </div>
-                  <div className="font-medium text-gray-800">{S.start.value.toLocaleString()}</div>
+                  <div className="font-medium text-gray-800">{formatOdometer(S.start.value)}</div>
                   <div className="text-xs text-gray-400">
                     {new Date(S.start.timestamp).toLocaleTimeString(U, {
                       hour: "2-digit",
@@ -644,7 +664,7 @@ export const TripList = ({
                     Finish
                   </div>
                   <div className="font-medium text-gray-800">
-                    {S.end?.value.toLocaleString() || "-"}
+                    {S.end ? formatOdometer(S.end.value) : "-"}
                   </div>
                   <div className="text-xs text-gray-400">
                     {S.end

@@ -8,3 +8,10 @@ export function formatDuration(durationSeconds) {
   }
   return `${a(s)}:${a(o)}`;
 }
+
+// A distance with one decimal at most.
+export const formatDistance = (distance) =>
+  (distance || 0).toLocaleString(undefined, { maximumFractionDigits: 1 });
+
+// An odometer reading in whole units, as on the dashboard.
+export const formatOdometer = (reading) => Math.round(reading).toLocaleString();
