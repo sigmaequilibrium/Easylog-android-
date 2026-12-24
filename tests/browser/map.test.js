@@ -38,3 +38,22 @@ test("the route map shows both ends of a long trip the first time it is opened",
     });
   });
 });
+
+test("HTML in an address or a name is only text on the map", async () => {
+  const html = '<img src="x" onerror="window.ran = true">';
+  const place = { latitude: -33.8688, longitude: 151.2093, address: `Address ${html}` };
+  const easylog_trips = [trip({ startLocation: place, endLocation: place, clientName: html })];
+  await openApp({ storage: { ...vehicles, easylog_trips } }, async (page) => {
+    const popup = (title) => page.locator(".leaflet-popup-content").filter({ hasText: title });
+    await page.getByTitle("View Route Map", { exact: true }).click();
+    for (const [i, title] of ["Trip Start", "Destination"].entries()) {
+      await page.locator(".leaflet-marker-icon").nth(i).dispatchEvent("click");
+      const text = await popup(title).innerText();
+      assert.ok(text.includes(place.address), text);
+    }
+    await page.getByRole("button", { name: /All Trips/ }).click();
+    await page.locator(".leaflet-overlay-pane path").last().dispatchEvent("click");
+    await popup(place.address).getByText(html, { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.ran), undefined);
+  });
+});

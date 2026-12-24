@@ -19,6 +19,13 @@ if (typeof window !== "undefined" && L && L.DomUtil && !L.DomUtil._safeGetPositi
   L.DomUtil._safeGetPositionPatched = true;
 }
 
+const asPlainText = (text) => text.replace(/[&<>]/g, (sign) => `&#${sign.charCodeAt(0)};`);
+
+// The map takes a popup as HTML. Addresses and names come from files and map services, so they must
+// never be more than text.
+const popupHtml = (title, ...lines) =>
+  [`<b>${asPlainText(title)}</b>`, ...lines.map(asPlainText)].join("<br>");
+
 export const RouteMapModal = ({
   isOpen,
   onClose,
@@ -197,7 +204,11 @@ export const RouteMapModal = ({
         })
           .addTo(bRef_current)
           .bindPopup(
-            `<b>Trip Start</b><br>${trip.startLocation?.address || "Start Location"}<br>Odo: ${formatOdometer(trip.start.value)} ${distanceUnit}`,
+            popupHtml(
+              "Trip Start",
+              trip.startLocation?.address || "Start Location",
+              `Odo: ${formatOdometer(trip.start.value)} ${distanceUnit}`,
+            ),
           );
       }
       if (Le && me) {
@@ -207,7 +218,11 @@ export const RouteMapModal = ({
         })
           .addTo(bRef_current)
           .bindPopup(
-            `<b>Destination</b><br>${trip.endLocation?.address || "End Location"}<br>Odo: ${trip.end ? formatOdometer(trip.end.value) : "N/A"} ${distanceUnit}`,
+            popupHtml(
+              "Destination",
+              trip.endLocation?.address || "End Location",
+              `Odo: ${trip.end ? formatOdometer(trip.end.value) : "N/A"} ${distanceUnit}`,
+            ),
           );
       }
       if (trip.routeCoordinates && trip.routeCoordinates.length > 1) {
@@ -258,7 +273,11 @@ export const RouteMapModal = ({
           })
             .addTo(bRef_current)
             .bindPopup(
-              `<b>${(Oe.tripType || "work").toUpperCase()} Trip</b><br>${Oe.startLocation?.address || ""}<br>${formatDistance(Oe.distance)} ${distanceUnit}`,
+              popupHtml(
+                `${(Oe.tripType || "work").toUpperCase()} Trip`,
+                Oe.startLocation?.address || "",
+                `${formatDistance(Oe.distance)} ${distanceUnit}`,
+              ),
             );
         }
         if (Je && vt) {
@@ -270,9 +289,7 @@ export const RouteMapModal = ({
             fillOpacity: 0.8,
           })
             .addTo(bRef_current)
-            .bindPopup(
-              `<b>${Oe.clientName || "Destination"}</b><br>${Oe.endLocation?.address || ""}`,
-            );
+            .bindPopup(popupHtml(Oe.clientName || "Destination", Oe.endLocation?.address || ""));
         }
       });
       if (ze.length > 0) {
