@@ -12,7 +12,7 @@ const MAX_FAILURES = 3;
 const PLACEHOLDER =
   /^(acquiring|current location|getting gps|locating|resolving|start location|tracking gps)/i;
 
-const isUnresolved = (address) =>
+export const isUnresolved = (address) =>
   !address?.trim() || isCoordinates(address) || PLACEHOLDER.test(address.trim());
 
 const placeKey = ({ latitude, longitude }) => `${latitude.toFixed(4)},${longitude.toFixed(4)}`;
@@ -49,6 +49,24 @@ export const withAddress = (trips, place, address) =>
     }, trip),
   );
 
+// Looks the addresses of these places up, one after another, and writes them into the trips.
+// Gives up when no service answers. change is the function that changes the logbook.
+export const lookUpPlaces = async (places, change, isStopped = () => false) => {
+  let failures = 0;
+  for (const [i, place] of places.entries()) {
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, PAUSE));
+    const address = await reverseGeocode(place.latitude, place.longitude);
+    if (isStopped()) return;
+    if (isUnresolved(address)) {
+      failures += 1;
+      if (failures === MAX_FAILURES) return;
+    } else {
+      failures = 0;
+      change(({ trips }) => ({ trips: withAddress(trips, place, address) }), { snapshot: "none" });
+    }
+  }
+};
+
 // Starts looking addresses up. Gives the function that stops it.
 export const repairAddresses = (logbook) => {
   let isRunning = false;
@@ -56,21 +74,8 @@ export const repairAddresses = (logbook) => {
   const run = async () => {
     if (isRunning || document.hidden || !navigator.onLine) return;
     isRunning = true;
-    let failures = 0;
-    for (const place of unresolvedPlaces(logbook.getState().trips)) {
-      const address = await reverseGeocode(place.latitude, place.longitude);
-      if (isStopped) break;
-      if (isUnresolved(address)) {
-        failures += 1;
-        if (failures === MAX_FAILURES) break;
-      } else {
-        failures = 0;
-        logbook.change(({ trips }) => ({ trips: withAddress(trips, place, address) }), {
-          snapshot: "none",
-        });
-      }
-      await new Promise((resolve) => setTimeout(resolve, PAUSE));
-    }
+    const places = unresolvedPlaces(logbook.getState().trips);
+    await lookUpPlaces(places, logbook.change, () => isStopped);
     isRunning = false;
   };
   const onOnline = () => {

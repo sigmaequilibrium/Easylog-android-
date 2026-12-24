@@ -171,6 +171,19 @@ app.get("/api/geocode", async (req, res) => {
   }
 });
 
+// The same short names as in src/services/geocoding.js
+const SHORT_STATES = {
+  "new south wales": "NSW",
+  victoria: "VIC",
+  queensland: "QLD",
+  "western australia": "WA",
+  "south australia": "SA",
+  tasmania: "TAS",
+  "australian capital territory": "ACT",
+  "northern territory": "NT",
+};
+const shortState = (name) => SHORT_STATES[name?.trim().toLowerCase()] ?? name ?? "";
+
 app.get("/api/reverse-geocode", async (req, res) => {
   try {
     const lat = Number(req.query.lat);
@@ -187,7 +200,7 @@ app.get("/api/reverse-geocode", async (req, res) => {
     const a = b.address || {};
     const road = a.road || a.street || a.pedestrian || a.suburb || "";
     const town = a.city || a.town || a.village || a.city_district || a.county || "";
-    const state = a.state ? a.state.substring(0, 3).toUpperCase() : "";
+    const state = shortState(a.state);
     let address =
       road && town
         ? `${road}, ${town}`

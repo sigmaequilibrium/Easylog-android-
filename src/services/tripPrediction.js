@@ -1,3 +1,4 @@
+import { containsWords, isSameAddress, isStreetAddress } from "./addressMatch.js";
 import { classifyHomeWorkTrip } from "./homeWork.js";
 
 // How many recent trips go along with a question to the server. It reads no more than this.
@@ -41,6 +42,33 @@ function loadPlaceRules() {
   ];
 }
 
+// Streets and suburbs contain these words too, such as Post Office Lane and Homebush. They only
+// count when nothing else stands in the address.
+const GENERAL_WORDS = ["home", "office"];
+
+const matchesRule = (address, snippet) =>
+  GENERAL_WORDS.includes(snippet.trim().toLowerCase())
+    ? address.trim().toLowerCase() === snippet.trim().toLowerCase()
+    : containsWords(address, snippet);
+
+const PERSONAL_WORDS = [
+  "gym",
+  "supermarket",
+  "woolworths",
+  "coles",
+  "cinema",
+  "cafe",
+  "beach",
+  "mall",
+  "park",
+];
+
+// Park Street is no park, so only the name of a place says something: "Bondi Beach".
+const isPersonalPlace = (address) =>
+  !isStreetAddress(address) && PERSONAL_WORDS.some((word) => containsWords(address, word));
+
+// Suggests a type, a client and a reason for a trip. The notes go to the server with the question,
+// but the rules on this device only look at the addresses.
 export async function predictTripTag(e, t = []) {
   const {
     startAddress = "",
@@ -86,9 +114,9 @@ export async function predictTripTag(e, t = []) {
     };
   }
   const y = loadPlaceRules();
-  const g = `${startAddress} ${endAddress} ${notes}`.toLowerCase();
+  const addresses = [startAddress, endAddress];
   for (const v of y) {
-    if (v.addressSnippet && g.includes(v.addressSnippet.toLowerCase())) {
+    if (v.addressSnippet && addresses.some((address) => matchesRule(address, v.addressSnippet))) {
       return {
         predictedTripType: v.tripType,
         confidence: 96,
@@ -139,7 +167,7 @@ export async function predictTripTag(e, t = []) {
   if (endAddress) {
     const v = endAddress.split(",")[0].trim().toLowerCase();
     const T = t.find(
-      (F) => F.endLocation?.address && F.endLocation.address.toLowerCase().includes(v),
+      (F) => F.endLocation?.address && isSameAddress(F.endLocation.address, endAddress),
     );
     if (T) {
       return {
@@ -153,7 +181,7 @@ export async function predictTripTag(e, t = []) {
       };
     }
   }
-  const j = /home|gym|supermarket|woolworths|coles|cinema|cafe|beach|mall|park/i.test(g);
+  const j = addresses.some(isPersonalPlace);
   const predictedTripType = j ? "personal" : G ? "work" : "personal";
   return {
     predictedTripType,

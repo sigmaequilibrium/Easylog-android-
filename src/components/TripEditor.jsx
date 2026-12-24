@@ -81,6 +81,8 @@ export const TripEditor = ({
         {
           startAddress: initialTrip?.startLocation?.address,
           endAddress: initialTrip?.endLocation?.address,
+          startLocation: initialTrip?.startLocation,
+          endLocation: initialTrip?.endLocation,
           distance: ye,
           startTime: g ? new Date(g).toISOString() : new Date().toISOString(),
           vehicle: U,

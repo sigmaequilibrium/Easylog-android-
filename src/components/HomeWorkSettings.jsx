@@ -120,7 +120,7 @@ export const HomeWorkSettings = ({ onSaved, showNotification }) => {
   const U = async () => {
     setG_1(true);
     try {
-      const k = await getCurrentPosition(true);
+      const k = await getCurrentPosition(true, { useInternetAddress: false });
       const C = k.coords.latitude;
       const I = k.coords.longitude;
       const fe = (await reverseGeocode(C, I)) || `${C.toFixed(5)}°, ${I.toFixed(5)}°`;
@@ -153,7 +153,7 @@ export const HomeWorkSettings = ({ onSaved, showNotification }) => {
   const q = async () => {
     set_(true);
     try {
-      const k = await getCurrentPosition(true);
+      const k = await getCurrentPosition(true, { useInternetAddress: false });
       const C = k.coords.latitude;
       const I = k.coords.longitude;
       const fe = (await reverseGeocode(C, I)) || `${C.toFixed(5)}°, ${I.toFixed(5)}°`;

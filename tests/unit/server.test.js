@@ -70,6 +70,19 @@ test("the server does not say that it is running when its port is in use", async
   await assert.rejects(start(t), /stopped with code 1.*EADDRINUSE/s);
 });
 
+test("a place without a street gets the short name of its state", async (t) => {
+  // Stands in for the map service, so that the test asks nobody outside.
+  const answer = (state) => JSON.stringify({ address: { town: "Hornsby", state } });
+  const states = JSON.stringify([answer("New South Wales"), answer("Bavaria"), "{}"]);
+  const mock = `const answers = ${states}; globalThis.fetch = async () => new Response(answers.shift())`;
+  await start(t, { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(mock)}` });
+  const lookUp = async () =>
+    (await fetch(`http://127.0.0.1:${port}/api/reverse-geocode?lat=-33.7&lon=151.1`)).json();
+  assert.deepEqual(await lookUp(), { address: "Hornsby, NSW" });
+  assert.deepEqual(await lookUp(), { address: "Hornsby, Bavaria" });
+  assert.deepEqual(await lookUp(), { error: "No address found" });
+});
+
 test("no npm script sets a variable in front of a command, which fails on Windows", () => {
   for (const [name, command] of Object.entries(scripts)) {
     assert.doesNotMatch(command, /(^|&&?|\|\|?)\s*\w+=/, `npm run ${name}`);

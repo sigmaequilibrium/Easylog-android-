@@ -15,7 +15,12 @@ export function haversineDistance(e, t, latitude, longitude, a = "km") {
   return d * x;
 }
 
-export async function getCurrentPosition(e = true) {
+/**
+ * Asks the phone where it is: first with GPS when e is true, then by its networks. When both fail,
+ * the internet address tells the city. That is too rough for a trip, home or work, so ask with
+ * { useInternetAddress: false } for these.
+ */
+export async function getCurrentPosition(e = true, { useInternetAddress = true } = {}) {
   if (typeof navigator === "undefined" || !navigator.geolocation) {
     throw new Error("Geolocation is not supported by your browser or environment.");
   }
@@ -44,6 +49,9 @@ export async function getCurrentPosition(e = true) {
   try {
     return await t(false, 9000);
   } catch (error) {
+    if (!useInternetAddress) {
+      throw error;
+    }
     console.warn("Standard geolocation failed, attempting IP-based coarse coordinates...", error);
   }
   try {

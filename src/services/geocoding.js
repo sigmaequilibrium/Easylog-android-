@@ -76,6 +76,83 @@ export function isPlaceholderAddress(e) {
   );
 }
 
+/** Stands in for an address that is not known yet. */
+export const coordinateText = (latitude, longitude) =>
+  `${latitude.toFixed(4)}°, ${longitude.toFixed(4)}°`;
+
+const SHORT_STATES = {
+  "new south wales": "NSW",
+  victoria: "VIC",
+  queensland: "QLD",
+  "western australia": "WA",
+  "south australia": "SA",
+  tasmania: "TAS",
+  "australian capital territory": "ACT",
+  "northern territory": "NT",
+};
+
+// The short name of an Australian state. All others keep their name.
+const shortState = (name) => SHORT_STATES[name?.trim().toLowerCase()] ?? name ?? "";
+
+// What an address service answers, or null when it fails or takes too long.
+const ask = async (url, timeout, options) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+// Asks one service after another. Gives null when none of them knows an address.
+const askServices = async (e, t) => {
+  const own = await ask(`/api/reverse-geocode?lat=${e}&lon=${t}`, 4000);
+  if (own?.address) {
+    return own.address;
+  }
+  const b = await ask(
+    `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${e}&longitude=${t}&localityLanguage=en`,
+    3500,
+  );
+  if (b) {
+    const y = b.locality || b.city || "";
+    const g = shortState(b.principalSubdivision);
+    const M =
+      b.localityInfo?.administrative?.[b.localityInfo.administrative.length - 1]?.name || "";
+    if (M && y && M !== y) {
+      return `${M}, ${y}`;
+    } else if (y) {
+      return g ? `${y}, ${g}` : y;
+    }
+  }
+  const x = await ask(
+    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${e}&lon=${t}&zoom=16`,
+    4000,
+    { headers: { Accept: "application/json" } },
+  );
+  const y = x?.address;
+  if (y) {
+    const M = y.road || y.street || y.pedestrian || y.suburb || "";
+    const z = y.city || y.town || y.village || y.city_district || y.county || "";
+    const A = shortState(y.state);
+    if (M && z) {
+      return `${M}, ${z}`;
+    } else if (M) {
+      return M;
+    } else if (z) {
+      return A ? `${z}, ${A}` : z;
+    }
+  }
+  return x?.display_name?.split(",").slice(0, 2).join(",").trim() || null;
+};
+
+// The lookups that are not answered yet. Who asks for the same place waits for the same answer.
+const openLookups = new Map();
+
 export async function reverseGeocode(e, t) {
   if ((!e && !t) || (e === 0 && t === 0)) {
     return "";
@@ -84,91 +161,19 @@ export async function reverseGeocode(e, t) {
   if (reverseGeocodeCache.has(s)) {
     return reverseGeocodeCache.get(s);
   }
-  const o = `${e.toFixed(4)}°, ${t.toFixed(4)}°`;
   if (Date.now() - failedLookups.get(s) < RETRY_AFTER) {
-    return o;
+    return coordinateText(e, t);
   }
-  try {
-    const f = new AbortController();
-    const m = setTimeout(() => f.abort(), 4000);
-    const x = await fetch(`/api/reverse-geocode?lat=${e}&lon=${t}`, {
-      signal: f.signal,
-    });
-    clearTimeout(m);
-    if (x.ok) {
-      const b = await x.json();
-      if ((b.address && !b.address.includes("°")) || b.address) {
-        reverseGeocodeCache.set(s, b.address);
-        return b.address;
-      }
-    }
-  } catch {}
-  try {
-    const f = new AbortController();
-    const m = setTimeout(() => f.abort(), 3500);
-    const x = await fetch(
-      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${e}&longitude=${t}&localityLanguage=en`,
-      {
-        signal: f.signal,
-      },
-    );
-    clearTimeout(m);
-    if (x.ok) {
-      const b = await x.json();
-      const y = b.locality || b.city || "";
-      const g = b.principalSubdivision || "";
-      const M =
-        b.localityInfo?.administrative?.[b.localityInfo.administrative.length - 1]?.name || "";
-      let z = "";
-      if (M && y && M !== y) {
-        z = `${M}, ${y}`;
-      } else if (y) {
-        z = g ? `${y}, ${g}` : y;
-      }
-      if (z) {
-        reverseGeocodeCache.set(s, z);
-        return z;
-      }
-    }
-  } catch {}
-  try {
-    const f = new AbortController();
-    const m = setTimeout(() => f.abort(), 4000);
-    const x = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${e}&lon=${t}&zoom=16`,
-      {
-        signal: f.signal,
-        headers: {
-          Accept: "application/json",
-        },
-      },
-    );
-    clearTimeout(m);
-    if (x.ok) {
-      const b = await x.json();
-      const y = b.address;
-      let g = "";
-      if (y) {
-        const M = y.road || y.street || y.pedestrian || y.suburb || "";
-        const z = y.city || y.town || y.village || y.city_district || y.county || "";
-        const A = y.state ? y.state.substring(0, 3).toUpperCase() : "";
-        if (M && z) {
-          g = `${M}, ${z}`;
-        } else if (M) {
-          g = M;
-        } else if (z) {
-          g = A ? `${z}, ${A}` : z;
-        }
-      }
-      if (!g && b.display_name) {
-        g = b.display_name.split(",").slice(0, 2).join(",").trim();
-      }
-      if (g) {
-        reverseGeocodeCache.set(s, g);
-        return g;
-      }
-    }
-  } catch {}
-  failedLookups.set(s, Date.now());
-  return o;
+  if (!openLookups.has(s)) {
+    const lookup = askServices(e, t)
+      .catch(() => null)
+      .then((address) => {
+        openLookups.delete(s);
+        if (address) reverseGeocodeCache.set(s, address);
+        else failedLookups.set(s, Date.now());
+        return address ?? coordinateText(e, t);
+      });
+    openLookups.set(s, lookup);
+  }
+  return openLookups.get(s);
 }

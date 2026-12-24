@@ -1,3 +1,5 @@
+import { isSameAddress } from "./addressMatch.js";
+
 const HOME_WORK_KEY = "easylog_home_work_config";
 
 const LEGACY_HOME_WORK_KEY = "snaplog_home_work_config";
@@ -80,56 +82,36 @@ export function distanceInMeters(e, t, latitude, longitude) {
   return a * m;
 }
 
+const HOME_WORDS = ["home", "my home", "residence"];
+
+const WORK_WORDS = ["work", "office", "the office", "workplace", "hq"];
+
+// Whether a driver has written just "Home" or "Office" instead of an address. Many streets and
+// suburbs contain these words.
+function isNameOf(address, name) {
+  const text = address?.trim().toLowerCase();
+  const place = name?.trim().toLowerCase() || "home";
+  return (
+    text === place ||
+    (place.includes("home") && HOME_WORDS.includes(text)) ||
+    (/work|office/.test(place) && WORK_WORDS.includes(text))
+  );
+}
+
+// Whether a place of a trip is the saved home or work. With coordinates on both sides the distance
+// decides. Otherwise the addresses have to name the same house.
 export function isNearPlace(e, t) {
   if (!e || !t) {
     return false;
   }
-  if (
-    typeof e.latitude === "number" &&
-    typeof e.longitude === "number" &&
-    e.latitude !== 0 &&
-    e.longitude !== 0 &&
-    typeof t.latitude === "number" &&
-    typeof t.longitude === "number" &&
-    t.latitude !== 0 &&
-    t.longitude !== 0
-  ) {
+  if (isNameOf(e.address, t.name)) {
+    return true;
+  }
+  if (e.latitude && e.longitude && t.latitude && t.longitude) {
     const s = distanceInMeters(e.latitude, e.longitude, t.latitude, t.longitude);
-    const o = t.radiusMeters || 250;
-    if (s <= o) {
-      return true;
-    }
+    return s <= (t.radiusMeters || 250);
   }
-  if (e.address && t.address) {
-    const s = e.address.toLowerCase().trim();
-    const o = t.address.toLowerCase().trim();
-    if (s.includes(o) || o.includes(s)) {
-      return true;
-    }
-    const a = o
-      .replace(/[^\w\s]/g, " ")
-      .split(/\s+/)
-      .filter(
-        (d) =>
-          d.length >= 3 &&
-          !["street", "road", "avenue", "drive", "lane", "close", "court", "drive"].includes(d),
-      );
-    if (a.length > 0 && a.filter((u) => s.includes(u)).length >= Math.min(2, a.length)) {
-      return true;
-    }
-  }
-  if (e.address && t.name) {
-    const s = e.address.toLowerCase();
-    const o = t.name.toLowerCase();
-    if (
-      (o === "home" && (s.includes("home") || s.includes("residence"))) ||
-      ((o.includes("work") || o.includes("office")) &&
-        (s.includes("office") || s.includes("hq") || s.includes("workplace")))
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return !!e.address && !!t.address && isSameAddress(e.address, t.address);
 }
 
 export function classifyHomeWorkTrip(

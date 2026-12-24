@@ -57,6 +57,8 @@ export const RouteMapModal = ({
       {
         startAddress: trip.startLocation?.address,
         endAddress: trip.endLocation?.address,
+        startLocation: trip.startLocation,
+        endLocation: trip.endLocation,
         distance: trip.distance || 0,
         startTime: trip.start.timestamp,
         vehicle: trip.registrationNumber,
