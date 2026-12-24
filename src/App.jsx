@@ -40,6 +40,7 @@ import { TripList } from "./components/TripList";
 import { TripSummaryModal } from "./components/TripSummaryModal";
 import { VerificationQueue } from "./components/VerificationQueue";
 import { HIGH_ACCURACY_KEY, TRACKING_MODE_KEY, WAKE_LOCK_KEY } from "./constants/storageKeys";
+import { repairAddresses } from "./services/addressRepair";
 import {
   createBackup,
   describeRestore,
@@ -321,6 +322,7 @@ export function App() {
   useEffect(() => {
     saveSetting(HIGH_ACCURACY_KEY, G.toString());
   }, [G]);
+  useEffect(() => repairAddresses(logbook), []);
   // Asks for the start address of the running trip. The answer may come when it has ended.
   const findStartAddress = async (id, latitude, longitude) => {
     const address = await reverseGeocode(latitude, longitude);

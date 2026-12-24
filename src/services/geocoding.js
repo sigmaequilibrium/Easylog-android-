@@ -49,6 +49,13 @@ export async function searchAddresses(e) {
 
 const reverseGeocodeCache = new Map();
 
+// When the lookup of a place failed. It is tried again after a minute.
+const failedLookups = new Map();
+
+const RETRY_AFTER = 60000;
+
+export const forgetFailedLookups = () => failedLookups.clear();
+
 // What stands in for an address when no service answers: "-33.8688°, 151.2093°".
 export const isCoordinates = (address) => /^-?[\d.]+°, -?[\d.]+°$/.test(address.trim());
 
@@ -63,6 +70,7 @@ export function isPlaceholderAddress(e) {
     t.includes("acquiring") ||
     t.includes("resolving") ||
     t.includes("pending") ||
+    t.includes("tracking gps") ||
     t === "current location" ||
     t === "start location"
   );
@@ -75,6 +83,10 @@ export async function reverseGeocode(e, t) {
   const s = `${e.toFixed(4)},${t.toFixed(4)}`;
   if (reverseGeocodeCache.has(s)) {
     return reverseGeocodeCache.get(s);
+  }
+  const o = `${e.toFixed(4)}°, ${t.toFixed(4)}°`;
+  if (Date.now() - failedLookups.get(s) < RETRY_AFTER) {
+    return o;
   }
   try {
     const f = new AbortController();
@@ -157,7 +169,6 @@ export async function reverseGeocode(e, t) {
       }
     }
   } catch {}
-  const o = `${e.toFixed(4)}°, ${t.toFixed(4)}°`;
-  reverseGeocodeCache.set(s, o);
+  failedLookups.set(s, Date.now());
   return o;
 }
