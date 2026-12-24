@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Briefcase,
   Camera,
@@ -23,6 +23,7 @@ import { analyzeOdometerImage } from "../services/odometerAi";
 import { getPermissionHelp, requestCameraPermission } from "../services/permissions";
 import { isStandaloneApp } from "../services/platform";
 import { compressOdometerPhoto } from "../utils/image";
+import { parseOdometer } from "../utils/odometer";
 
 export const OdometerScanner = ({
   onScanComplete,
@@ -48,8 +49,12 @@ export const OdometerScanner = ({
   const [S, setS] = useState(false);
   const ueRef = useRef(null);
   const LeRef = useRef(null);
-  const [me, setMe] = useState(prefilledValue || null);
-  const [O, setO] = useState(prefilledValue ? prefilledValue.toString() : "");
+  const cameraRequestRef = useRef(0); // goes up when the camera is started or stopped
+  const analysisRef = useRef(0); // goes up when an earlier AI answer is no longer wanted
+  const typedByDriverRef = useRef(false); // true while the reading is one the driver typed
+  const [me, setMe] = useState(null);
+  const startingReading = prefilledValue ? prefilledValue.toString() : "";
+  const [O, setO] = useState(startingReading);
   const [C, setC] = useState(initialData?.notes || "");
   const [te, setTe] = useState(initialData?.clientName || "");
   const [se, setSe] = useState(initialData?.tripType || "work");
@@ -61,7 +66,16 @@ export const OdometerScanner = ({
   const [Je, setJe] = useState("");
   const mt = typeof navigator !== "undefined" ? navigator.language : undefined;
   const Me = isStandaloneApp();
+  // The <video> only exists once the camera is live, so this also runs when it appears.
+  const attachVideo = useCallback((video) => {
+    ueRef.current = video;
+    if (video && LeRef.current) {
+      video.srcObject = LeRef.current;
+      video.play().catch((un) => console.warn("Video play interrupted:", un));
+    }
+  }, []);
   const Ge = () => {
+    cameraRequestRef.current += 1;
     if (LeRef.current) {
       LeRef.current.getTracks().forEach((we) => we.stop());
       LeRef.current = null;
@@ -70,6 +84,7 @@ export const OdometerScanner = ({
       ueRef.current.srcObject = null;
     }
     setZ(false);
+    setG_1(false);
     setS(false);
   };
   const Te = async (ideal = Z) => {
@@ -77,8 +92,9 @@ export const OdometerScanner = ({
     set_e(null);
     setT(null);
     set_(false);
-    setG_1(true);
     Ge();
+    setG_1(true);
+    const cameraRequest = cameraRequestRef.current;
     if (!((Ie = navigator.mediaDevices) != null && Ie.getUserMedia)) {
       setG_1(false);
       set_(true);
@@ -103,17 +119,22 @@ export const OdometerScanner = ({
         audio: false,
       };
       const xt = await navigator.mediaDevices.getUserMedia(pt);
-      LeRef.current = xt;
-      if (ueRef.current) {
-        ueRef.current.srcObject = xt;
-        ueRef.current.play().catch((un) => console.warn("Video play interrupted:", un));
+      if (cameraRequest !== cameraRequestRef.current) {
+        // The scanner was closed or moved on while the camera was still opening.
+        xt.getTracks().forEach((we) => we.stop());
+        return;
       }
+      LeRef.current = xt;
+      attachVideo(ueRef.current);
       setZ(true);
       setG_1(false);
       const Bt = xt.getVideoTracks()[0];
       const Hn = Bt.getCapabilities?.() || {};
       setU(!!Hn.torch);
     } catch (error) {
+      if (cameraRequest !== cameraRequestRef.current) {
+        return;
+      }
       setG_1(false);
       setZ(false);
       const xt = error?.name || "";
@@ -159,13 +180,22 @@ export const OdometerScanner = ({
     setZ_1(we);
     Te(we);
   };
+  // A new photo or manual entry starts afresh. A reading the driver typed stays.
+  const clearReading = () => {
+    analysisRef.current += 1;
+    setMe(null);
+    if (!typedByDriverRef.current) {
+      setO(startingReading);
+    }
+  };
   const P = () => {
-    if (!ueRef.current || !LeRef.current) {
+    // Without a width there is no picture yet, and the photo would be black.
+    if (!ueRef.current?.videoWidth || !LeRef.current) {
       return;
     }
     const ueRef_current = ueRef.current;
-    const Ie = ueRef_current.videoWidth || 1280;
-    const De = ueRef_current.videoHeight || 720;
+    const Ie = ueRef_current.videoWidth;
+    const De = ueRef_current.videoHeight;
     const pt = document.createElement("canvas");
     pt.width = Ie;
     pt.height = De;
@@ -176,6 +206,7 @@ export const OdometerScanner = ({
     xt.drawImage(ueRef_current, 0, 0, Ie, De);
     const Bt = pt.toDataURL("image/jpeg", 0.85);
     Ge();
+    clearReading();
     setG(Bt);
     setZe(false);
     de(Bt);
@@ -228,20 +259,30 @@ export const OdometerScanner = ({
     }
     setB(true);
     set_e(null);
+    analysisRef.current += 1;
+    const analysis = analysisRef.current;
     analyzeOdometerImage(we)
       .then((Ie) => {
+        if (analysis !== analysisRef.current) {
+          return;
+        }
         setB(false);
         if (Ie !== null && Ie > 0) {
           setMe(Ie);
-          setO(Ie.toString());
+          if (!typedByDriverRef.current) {
+            setO(Ie.toString());
+          }
           set_e(null);
-        } else if (!O) {
+        } else if (!typedByDriverRef.current) {
           set_e(
             "Could not detect an odometer reading. Please ensure the numbers are clear and well-lit, or enter manually below.",
           );
         }
       })
       .catch((Ie) => {
+        if (analysis !== analysisRef.current) {
+          return;
+        }
         setB(false);
         if (navigator.onLine) {
           set_e(Ie?.message || "Analysis failed. Retry or enter manually.");
@@ -256,10 +297,7 @@ export const OdometerScanner = ({
       Ge();
       set_e(null);
       setB(true);
-      setMe(null);
-      if (!prefilledValue) {
-        setO("");
-      }
+      clearReading();
       setZe(false);
       try {
         const pt = await compressOdometerPhoto(Ie);
@@ -278,12 +316,9 @@ export const OdometerScanner = ({
   };
   const ce = () => {
     Ge();
+    clearReading();
     setZe(true);
     setG(null);
-    setMe(null);
-    if (!prefilledValue) {
-      setO("");
-    }
     set_e(null);
   };
   const $e = (we) => {
@@ -309,7 +344,7 @@ export const OdometerScanner = ({
     }
   };
   const Ye = () => {
-    const we = parseInt(O.replace(/[^0-9]/g, ""), 10);
+    const we = parseOdometer(O);
     if (isNaN(we) || we < 0) {
       set_e("Please enter a valid reading.");
       return;
@@ -394,7 +429,7 @@ export const OdometerScanner = ({
               {!g && z && (
                 <div className="relative w-full h-full flex items-center justify-center bg-black overflow-hidden">
                   <video
-                    ref={ueRef}
+                    ref={attachVideo}
                     autoPlay
                     playsInline
                     muted
@@ -468,7 +503,11 @@ export const OdometerScanner = ({
                     <button
                       type="button"
                       onClick={async () => {
+                        const cameraRequest = cameraRequestRef.current;
                         const we = await requestCameraPermission();
+                        if (cameraRequest !== cameraRequestRef.current) {
+                          return;
+                        }
                         if (we.granted) {
                           Te();
                         } else {
@@ -669,6 +708,7 @@ export const OdometerScanner = ({
                     type="number"
                     value={O}
                     onChange={(we) => {
+                      typedByDriverRef.current = we.target.value !== "";
                       setO(we.target.value);
                       set_e(null);
                     }}
@@ -680,7 +720,7 @@ export const OdometerScanner = ({
                     {distanceUnit}
                   </div>
                 </div>
-                {me !== null && me > 0 && !_e && (
+                {me !== null && O === me.toString() && !_e && (
                   <p className="text-emerald-600 text-[11px] font-semibold flex items-center gap-1 mt-1">
                     <CircleCheck size={12} />
                     <span>AI auto-detected from dashboard photo</span>

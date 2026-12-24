@@ -5,8 +5,9 @@ AI trip tagging, route maps and odometer photo scanning.
 
 This project was **recovered from `EasyLogAuto-1.8.5-debug.apk`**. The APK only
 contained the compiled web app, so the code here was decompiled from that build
-and reorganised into a normal React project. It has been checked against the
-original: every screen tested renders the same content and looks pixel-identical.
+and reorganised into a normal React project. At that time it was checked against the
+original: every screen tested rendered the same content and looked pixel-identical.
+Defects found later are fixed here, so some screens now differ.
 
 ## Running it
 
@@ -28,10 +29,13 @@ as your phone. `BIND_ADDRESS=127.0.0.1` keeps it to this computer.
 ## Tests
 
 ```bash
-npm run test:unit
+npm run test:unit                 # the parts that need no browser
+npx playwright install chromium   # once: the browser for the next command
+npm run test:browser              # builds the app and uses it like a driver does
 ```
 
-The tests use the port 3210, `TEST_PORT` picks another.
+`npm test` runs both. The tests never call an outside service: they bring the answers
+themselves. They use the ports 3210 and 3211, `TEST_PORT` picks others.
 
 ## Project layout
 
@@ -48,6 +52,7 @@ src/utils/, src/constants/ Small helpers and localStorage keys
 public/                    Icons and PWA manifest
 capacitor.config.json      For rebuilding the Android app (webDir: dist)
 tests/unit/                Tests of single functions and of the server
+tests/browser/             Tests of the built app in Chromium (app.js: shared steps)
 ```
 
 Stack: React 18.3, Vite 6, Tailwind CSS 3.4, Leaflet 1.9.4, lucide-react 0.555.

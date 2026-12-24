@@ -20,3 +20,7 @@ jobs:
         run: npm run build
       - name: Test the parts
         run: npm run test:unit
+      - name: Install a browser
+        run: npx playwright install --with-deps chromium
+      - name: Test the app in the browser
+        run: npm run test:browser
