@@ -96,7 +96,13 @@ import {
   withoutLiveFields,
 } from "./services/liveTrip";
 import { logbook } from "./services/logbook";
-import { notifyCalibrationDue } from "./services/notifications";
+import {
+  notifyCalibrationDue,
+  notifyTripEnded,
+  notifyTripStarted,
+  notifyVerificationNeeded,
+  openFromAlert,
+} from "./services/notifications";
 import { SAMPLE_TRIPS, isSampleTrip, ownTripFromSample } from "./services/sampleTrips";
 import { withoutPhotos } from "./services/trips";
 import { buildLogbookCsv } from "./utils/csv";
@@ -300,6 +306,12 @@ export function App() {
         setTimeout(() => {
           setGe(true);
         }, 500);
+      } else if (X === "calibrate") {
+        aeRef.current = true;
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setTimeout(() => {
+          automation.current.calibrate(ge);
+        }, 500);
       }
     }
     const D = () => {
@@ -332,11 +344,19 @@ export function App() {
       },
       isTripActive: () => !!logbook.getState().activeTrip,
     };
+    // The service worker tells which alert the driver has tapped.
+    const onMessage = ({ data }) => {
+      if (data?.type === "alert-tapped") {
+        openFromAlert(data.data);
+      }
+    };
+    navigator.serviceWorker?.addEventListener("message", onMessage);
     return () => {
       window.removeEventListener("open-verification-queue", D);
       window.removeEventListener("open-calibration-dialog", Y);
       window.removeEventListener("android_bluetooth_connected", Q);
       window.removeEventListener("android_bluetooth_disconnected", $);
+      navigator.serviceWorker?.removeEventListener("message", onMessage);
     };
   }, []);
   useEffect(() => {
@@ -516,6 +536,7 @@ export function App() {
     setWs(false);
     playStartTone();
     vibrate("start");
+    notifyTripStarted(trip);
     return true;
   };
   // What the car has driven since its last trip without the logbook, or null.
@@ -565,10 +586,23 @@ export function App() {
     setE((trip) => trip && stopTrip(resumeTrip(trip), fix, b, { time }));
     refreshPosition(e.id);
   };
-  // Finds the missing addresses of a trip that has just been saved.
-  const findAddresses = (id) => {
-    const trip = logbook.getState().trips.find((saved) => saved.id === id);
-    lookUpPlaces(unresolvedPlaces([trip]), logbook.change);
+  // Finds the missing addresses of a trip that has just been saved, then sends its alerts.
+  const announceTrip = async (id) => {
+    const find = () => logbook.getState().trips.find((trip) => trip.id === id);
+    const lookUp = lookUpPlaces(unresolvedPlaces([find()]), logbook.change);
+    await Promise.race([lookUp, new Promise((resolve) => setTimeout(resolve, 5000))]);
+    const trip = find();
+    if (!trip) {
+      return;
+    }
+    const { trips, unit } = logbook.getState();
+    if (trip.trackingMode === "gps") {
+      await notifyTripEnded(trip, unit);
+    }
+    const waiting = trips.filter(({ verificationStatus }) => verificationStatus === "pending");
+    if (waiting.includes(trip)) {
+      await notifyVerificationNeeded(trip, unit, waiting.length);
+    }
   };
   // Moves the running trip into the logbook. Does nothing when it has already ended.
   const finishTrip = (finished) => {
@@ -590,7 +624,7 @@ export function App() {
       isStored ? "success" : "error",
     );
     if (isStored) {
-      findAddresses(trip.id);
+      announceTrip(trip.id);
     }
     return isStored;
   };
@@ -673,6 +707,18 @@ export function App() {
       "success",
     );
   };
+  // Tells the driver that a trip has ended and waits to be saved.
+  const announceReview = async (stopped) => {
+    const trip = completedTrip(stopped);
+    const { endLocation } = trip;
+    const address =
+      endLocation &&
+      (await Promise.race([
+        reverseGeocode(endLocation.latitude, endLocation.longitude),
+        new Promise((resolve) => setTimeout(resolve, 5000)),
+      ]));
+    notifyTripEnded({ ...trip, endLocation: { ...endLocation, address } }, b, { isSaved: false });
+  };
   // Ends the trip because the car has disconnected or a link was opened.
   const Zr = async () => {
     const trip = logbook.getState().activeTrip;
@@ -720,6 +766,7 @@ export function App() {
       saveDrive(trip);
     } else {
       showNotification("🚗 Car Disconnected — Review and save your trip", "success");
+      announceReview(trip);
     }
     const vehicle = trip.registrationNumber || te.vehicleReg || a[0];
     if (!vehicle) {

@@ -1,3 +1,6 @@
+import { formatDistance } from "../utils/format.js";
+import { isUnresolved } from "./addressRepair.js";
+
 const PUSH_ENABLED_KEY = "easylog_push_enabled";
 
 const PUSH_PREFERENCES_KEY = "easylog_push_preferences";
@@ -101,44 +104,54 @@ export const requestPushPermission = async () => {
   }
 };
 
-const openVerificationQueue = (tripId) => {
-  if (typeof window !== "undefined") {
-    window.focus();
-    window.dispatchEvent(
-      new CustomEvent("open-verification-queue", {
-        detail: {
-          tripId,
-        },
-      }),
-    );
+/**
+ * Opens what an alert is about. Its data says what that is. The service worker sends the same data
+ * when the driver taps an alert, see public/notification-click.js.
+ */
+export const openFromAlert = ({ action, vehicleReg, tripId } = {}) => {
+  window.focus();
+  if (action === "open_verification") {
+    window.dispatchEvent(new CustomEvent("open-verification-queue", { detail: { tripId } }));
+  } else if (action === "open_calibration") {
+    window.dispatchEvent(new CustomEvent("open-calibration-dialog", { detail: { vehicleReg } }));
   }
 };
 
-async function showPushNotification(e, t, s) {
+// The service worker shows the alerts, as Android asks for. A page without one, as in the Android
+// build, has nothing to wait for.
+const findWorker = async () => {
+  if (!(await navigator.serviceWorker?.getRegistration())) {
+    return null;
+  }
+  const tooLate = new Promise((resolve) => setTimeout(() => resolve(null), 3000));
+  return Promise.race([navigator.serviceWorker.ready, tooLate]);
+};
+
+async function showPushNotification(e, options) {
   const o = getPushStatus();
   if (!o.supported || !o.enabled || o.permission !== "granted") {
     return false;
   }
+  const t = {
+    icon: "/pwa-192x192.png",
+    badge: "/apple-touch-icon.png",
+    renotify: true,
+    ...options,
+  };
   try {
-    if ("serviceWorker" in navigator) {
-      try {
-        const d = await navigator.serviceWorker.ready;
-        if (d && "showNotification" in d) {
-          await d.showNotification(e, t);
-          return true;
-        }
-      } catch (error) {
-        console.warn("Service worker showNotification failed, using fallback:", error);
+    try {
+      const d = await findWorker();
+      if (d) {
+        await d.showNotification(e, t);
+        return true;
       }
+    } catch (error) {
+      console.warn("Service worker showNotification failed, using fallback:", error);
     }
     const a = new Notification(e, t);
     a.onclick = (d) => {
       d.preventDefault();
-      if (s) {
-        s();
-      } else {
-        openVerificationQueue(t.data?.tripId);
-      }
+      openFromAlert(t.data);
       a.close();
     };
     return true;
@@ -148,17 +161,51 @@ async function showPushNotification(e, t, s) {
   }
 }
 
-const openCalibrationDialog = (e) => {
-  if (typeof window !== "undefined") {
-    window.focus();
-    window.dispatchEvent(
-      new CustomEvent("open-calibration-dialog", {
-        detail: {
-          vehicleReg: e,
-        },
-      }),
-    );
+/** The car is on its way: a GPS trip has started, by hand or by Bluetooth. It can lack a plate. */
+export const notifyTripStarted = async ({ registrationNumber }) => {
+  if (!loadPushPreferences().notifyTripStarted) {
+    return false;
   }
+  const title = registrationNumber ? `Trip started: ${registrationNumber}` : "Trip started";
+  return showPushNotification(title, {
+    body: "GPS tracking is on. Drive safely.",
+    tag: "easylog-trip-started",
+  });
+};
+
+const drivenMinutes = ({ start, end }) =>
+  Math.max(1, Math.round((Date.parse(end.timestamp) - Date.parse(start.timestamp)) / 60000));
+
+/** A trip has ended. isSaved is false while the driver still has to save it. */
+export const notifyTripEnded = async (trip, unit, { isSaved = true } = {}) => {
+  if (!loadPushPreferences().notifyTripEnded) {
+    return false;
+  }
+  const address = trip.endLocation?.address;
+  const facts = [
+    trip.registrationNumber,
+    `${drivenMinutes(trip)} min`,
+    isUnresolved(address) ? "" : `to ${address}`,
+  ].filter(Boolean);
+  return showPushNotification(`Trip ended: ${formatDistance(trip.distance)} ${unit}`, {
+    body: `${facts.join(", ")}.${isSaved ? "" : " Open the app to review and save it."}`,
+    tag: "easylog-trip-ended",
+    data: isSaved ? { action: "open_verification", tripId: trip.id } : {},
+  });
+};
+
+/** A saved trip waits for the driver. count tells how many do. */
+export const notifyVerificationNeeded = async (trip, unit, count) => {
+  if (!loadPushPreferences().notifyAwaitingVerification) {
+    return false;
+  }
+  const car = trip.registrationNumber ? ` (${trip.registrationNumber})` : "";
+  const others = count > 1 ? ` ${count} trips are waiting.` : "";
+  return showPushNotification("Trip saved: needs verification", {
+    body: `${formatDistance(trip.distance)} ${unit}${car}. Tap to review Work vs Personal and add a reason.${others}`,
+    tag: "easylog-trip-verification",
+    data: { action: "open_verification", tripId: trip.id },
+  });
 };
 
 export const notifyCalibrationDue = async (e, daysSinceLastCalibration) => {
@@ -169,86 +216,38 @@ export const notifyCalibrationDue = async (e, daysSinceLastCalibration) => {
     daysSinceLastCalibration && daysSinceLastCalibration > 30
       ? ` (${daysSinceLastCalibration} days since last sync)`
       : "";
-  const a = "⚠️ ATO Odometer Calibration Due";
-  const u = {
+  return showPushNotification("⚠️ ATO Odometer Calibration Due", {
     body: `${e.toUpperCase()}: Monthly calibration required to maintain compliant logbook records. Tap to verify dashboard odometer.${o}`,
-    icon: "/pwa-192x192.png",
-    badge: "/apple-touch-icon.png",
     tag: `easylog-calibration-${e.toLowerCase()}`,
-    renotify: true,
-    silent: false,
-    data: {
-      url: "/",
-      action: "open_calibration",
-      vehicleReg: e,
-    },
-  };
-  return showPushNotification(a, u, () => openCalibrationDialog(e));
+    data: { action: "open_calibration", vehicleReg: e },
+  });
 };
 
 export const sendTestNotification = async (e, t = "km") => {
   if (e === "started") {
     return showPushNotification("🚗 Test: Trip Started", {
       body: "GPS drive tracking is active for Toyota Hilux. Safe driving!",
-      icon: "/pwa-192x192.png",
-      badge: "/apple-touch-icon.png",
       tag: "easylog-test-started",
-      renotify: true,
     });
   }
   if (e === "ended") {
-    const d = `🛑 Test: Trip Ended (28.4 ${t})`;
-    return showPushNotification(d, {
+    return showPushNotification(`🛑 Test: Trip Ended (28.4 ${t})`, {
       body: "Drive finished and saved. Destination: 100 George St, Sydney CBD.",
-      icon: "/pwa-192x192.png",
-      badge: "/apple-touch-icon.png",
       tag: "easylog-test-ended",
-      renotify: true,
+      data: { action: "open_verification" },
     });
   }
   if (e === "calibration") {
-    return showPushNotification(
-      "⚠️ Test: ATO Calibration Reminder",
-      {
-        body: "TEST-CAR: Monthly odometer calibration is due. Tap to align physical dashboard with logbook.",
-        icon: "/pwa-192x192.png",
-        badge: "/apple-touch-icon.png",
-        tag: "easylog-test-calibration",
-        renotify: true,
-      },
+    return showPushNotification("⚠️ Test: ATO Calibration Reminder", {
+      body: "TEST-CAR: Monthly odometer calibration is due. Tap to align physical dashboard with logbook.",
+      tag: "easylog-test-calibration",
       // Without a car the dialog opens with the first one of the user.
-      () => openCalibrationDialog(),
-    );
+      data: { action: "open_calibration" },
+    });
   }
-  const s = {
-    id: "test-trip",
-    start: {
-      value: 50000,
-      timestamp: new Date().toISOString(),
-    },
-    end: {
-      value: 50015,
-      timestamp: new Date().toISOString(),
-    },
-    distance: 15,
-    status: "completed",
-    verificationStatus: "pending",
-    registrationNumber: "TEST-CAR",
-  };
-  const o = "🚗 Test: Trip Logged (Needs Verification)";
-  const body = `15.0 ${t} (TEST-CAR) completed. Tap to review Work vs Personal and add reason.`;
-  return showPushNotification(
-    o,
-    {
-      body,
-      icon: "/pwa-192x192.png",
-      badge: "/apple-touch-icon.png",
-      tag: "easylog-test-verification",
-      renotify: true,
-      data: {
-        tripId: s.id,
-      },
-    },
-    () => openVerificationQueue(s.id),
-  );
+  return showPushNotification("🚗 Test: Trip Logged (Needs Verification)", {
+    body: `15.0 ${t} (TEST-CAR) completed. Tap to review Work vs Personal and add reason.`,
+    tag: "easylog-test-verification",
+    data: { action: "open_verification" },
+  });
 };

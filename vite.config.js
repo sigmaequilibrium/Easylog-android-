@@ -31,6 +31,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Opens the app when an alert is tapped.
+        importScripts: ["/notification-click.js"],
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {

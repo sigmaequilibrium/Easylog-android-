@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drive, placeAt, positions, repeat } from "../drive.js";
 import { openApp, stored, trip } from "./app.js";
-import { follow, phone, tripUnderWay } from "./phone.js";
+import { alerts, follow, phone, tripUnderWay } from "./phone.js";
 
 const oneTrip = {
   easylog_vehicles: ["CAR-1"],
@@ -296,5 +296,30 @@ test("the first reading of a car that was only counted from 0 is no missed trip"
     await start(page);
     await page.getByText("Distance Travelled").waitFor();
     assert.equal(await page.getByText("Missed Trip Detected").count(), 0);
+  });
+});
+
+test("the alerts of a trip arrive when it starts and when it is saved", async () => {
+  await openApp({ storage: oneTrip, init: phone }, async (page) => {
+    await follow(page, [{ ...placeAt(0, 0), ...exact }]);
+    await openStartDialog(page);
+    await start(page);
+    await follow(page, [{ ...placeAt(5000, 0), ...exact }]);
+    assert.deepEqual(await alerts(page), [
+      ["Trip started: CAR-1", "GPS tracking is on. Drive safely."],
+    ]);
+    await end(page);
+    await save(page);
+    await page.waitForFunction(() => window.phone.alerts.length === 3);
+    assert.deepEqual((await alerts(page)).slice(1), [
+      ["Trip ended: 5 km", "CAR-1, 1 min, to 5 Test Street, Sydney."],
+      [
+        "Trip saved: needs verification",
+        "5 km (CAR-1). Tap to review Work vs Personal and add a reason.",
+      ],
+    ]);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.evaluate(() => window.phone.alerts[2].tap());
+    await page.getByText(/Trip Verification Queue/).waitFor();
   });
 });

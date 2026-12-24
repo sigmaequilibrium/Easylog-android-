@@ -51,7 +51,7 @@ src/services/              The logbook, live trips and their distance, backups, 
                            geocoding, notifications, calibration, permissions, odometer AI,
                            trip prediction
 src/utils/, src/constants/ Small helpers and localStorage keys
-public/                    Icons and PWA manifest
+public/                    Icons, PWA manifest and what a tap on an alert does
 capacitor.config.json      For rebuilding the Android app (webDir: dist)
 tests/trip.js              Example trips for the tests
 tests/drive.js             Simulated drives for the tests, with the errors of real GPS

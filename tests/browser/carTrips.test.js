@@ -3,7 +3,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drive, placeAt, positions } from "../drive.js";
 import { now, openApp, stored, trip } from "./app.js";
-import { connectCar, disconnectCar, follow, phone, tripUnderWay, twoCars } from "./phone.js";
+import {
+  alerts,
+  connectCar,
+  disconnectCar,
+  follow,
+  phone,
+  tripUnderWay,
+  twoCars,
+} from "./phone.js";
 
 const storage = { ...twoCars, easylog_trips: [trip({ from: 50000, distance: 10 })] };
 const reviewed = {
@@ -41,9 +49,13 @@ test("the car records a whole drive by itself", async () => {
     );
     assert.equal(saved.verificationStatus, "pending");
     assert.ok(Math.abs(saved.startLocation.latitude - placeAt(0, 0).latitude) < 0.0002);
-    await page.waitForFunction(
-      (address) => localStorage.easylog_trips.includes(address),
-      streetAt(saved.endLocation),
+    // The alerts wait for the address of the end.
+    await page.waitForFunction(() => window.phone.alerts.length === 3);
+    const { address } = (await trips(page))[0].endLocation;
+    assert.equal(address, streetAt(saved.endLocation));
+    assert.deepEqual(
+      (await alerts(page)).map(([title]) => title),
+      ["Trip started: CAR-1", "Trip ended: 2 km", "Trip saved: needs verification"],
     );
   });
 });
@@ -221,6 +233,8 @@ test("a trip that nobody has reviewed is saved when the car starts the next one"
     await disconnectCar(page);
     await page.getByRole("heading", { name: "Trip Completed" }).waitFor();
     const { stop } = await activeTrip(page);
+    const ended = (await alerts(page)).at(-1);
+    assert.match(ended[1], /Open the app to review and save it\.$/);
     // The next morning, with the phone at home.
     await page.clock.fastForward("14:00:00");
     await follow(page, [{ ...placeAt(4100, 0), ...exact }]);
