@@ -62,11 +62,13 @@ import {
 } from "../services/permissions";
 import { RECENT_TRIPS_SENT } from "../services/tripPrediction";
 
-// A new version is downloaded and installed first. Resolves when that is over.
+// A new version is downloaded and installed first. Resolves when that is done, rejects if it fails.
 const installFinished = (worker) =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     const check = () => {
-      if (worker?.state !== "installing") {
+      if (worker?.state === "redundant") {
+        reject(new Error("The new version could not be installed."));
+      } else if (worker?.state !== "installing") {
         resolve();
       }
     };
@@ -394,7 +396,8 @@ export const SettingsModal = ({
       }
     } catch (error) {
       console.warn("Update check failed:", error);
-      setTe("latest");
+      setTe("unfinished");
+      return;
     }
     setBe_1(
       new Date().toLocaleTimeString(ke, {
@@ -2070,6 +2073,12 @@ export const SettingsModal = ({
                   <div className="bg-amber-50 border border-amber-200 text-amber-800 p-3 rounded-xl flex items-center space-x-2 text-xs font-semibold animate-fade-in">
                     <CircleAlert size={16} className="text-amber-600 shrink-0" />
                     <span>You are currently offline. Running seamlessly from offline cache.</span>
+                  </div>
+                )}
+                {Te === "unfinished" && (
+                  <div className="bg-amber-50 border border-amber-200 text-amber-800 p-3 rounded-xl flex items-center space-x-2 text-xs font-semibold animate-fade-in">
+                    <CircleAlert size={16} className="text-amber-600 shrink-0" />
+                    <span>The check for updates did not finish. Please try again later.</span>
                   </div>
                 )}
                 <button
