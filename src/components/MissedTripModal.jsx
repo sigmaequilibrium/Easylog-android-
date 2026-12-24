@@ -1,6 +1,15 @@
 import { ArrowRight, Plus, SkipForward, TriangleAlert, X } from "lucide-react";
 
-export const MissedTripModal = ({ isOpen, onClose, onAddMissed, onIgnore, data, distanceUnit }) => {
+// isNextTripWaiting is false when the new trip is running already.
+export const MissedTripModal = ({
+  isOpen,
+  onClose,
+  onAddMissed,
+  onIgnore,
+  data,
+  isNextTripWaiting,
+  distanceUnit,
+}) => {
   if (!isOpen || !data) {
     return null;
   }
@@ -46,7 +55,9 @@ export const MissedTripModal = ({ isOpen, onClose, onAddMissed, onIgnore, data, 
             </div>
           </div>
           <p className="text-center text-sm text-gray-500 mb-6">
-            Would you like to log this as a trip before starting your new one?
+            {isNextTripWaiting
+              ? "Would you like to log this as a trip before starting your new one?"
+              : "Would you like to log this as a trip? Your new one is being recorded already."}
           </p>
           <div className="space-y-3">
             <button
@@ -61,7 +72,7 @@ export const MissedTripModal = ({ isOpen, onClose, onAddMissed, onIgnore, data, 
               className="w-full py-3 bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 font-semibold rounded-xl flex items-center justify-center transition"
             >
               <SkipForward size={18} className="mr-2 text-gray-400" />
-              Skip & Start New Trip
+              {isNextTripWaiting ? "Skip & Start New Trip" : "Skip"}
             </button>
           </div>
         </div>

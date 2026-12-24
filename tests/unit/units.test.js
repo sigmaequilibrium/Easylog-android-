@@ -19,6 +19,11 @@ test("distance, odometer readings and calibration drift are converted", () => {
   assert.equal("calibrationDrift" in convertTrip(trip(), "km", "mi"), false);
 });
 
+test("the distance of a trip that waits to be saved is converted too", () => {
+  const stop = { timestamp: "2026-02-10T09:30:00.000Z", distance: 100, byCar: true };
+  assert.deepEqual(convertTrip({ ...trip(), stop }, "km", "mi").stop, { ...stop, distance: 62.14 });
+});
+
 test("there and back gives the same numbers within a tenth", () => {
   for (let distance = 0; distance < 400; distance += 0.7) {
     const from = Math.round(distance * 777);

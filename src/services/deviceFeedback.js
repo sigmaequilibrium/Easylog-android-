@@ -1,30 +1,48 @@
-let wakeLockSentinel = null;
-
-export async function requestWakeLock() {
-  if (typeof navigator !== "undefined" && "wakeLock" in navigator) {
+/**
+ * Keeps the screen on until the returned function is called. The browser takes this back whenever
+ * the app is hidden, so it is asked for again each time the app returns. onChange tells whether
+ * the screen really stays on.
+ */
+export function keepScreenOn(onChange) {
+  if (typeof navigator === "undefined" || !("wakeLock" in navigator)) {
+    return () => {};
+  }
+  let lock = null;
+  let isAsking = false;
+  let isStopped = false;
+  const request = async () => {
+    if (lock || isAsking || isStopped || document.visibilityState !== "visible") {
+      return;
+    }
+    isAsking = true;
     try {
-      wakeLockSentinel = await navigator.wakeLock.request("screen");
-      wakeLockSentinel.addEventListener("release", () => {
-        wakeLockSentinel = null;
+      const granted = await navigator.wakeLock.request("screen");
+      if (isStopped) {
+        await granted.release();
+        return;
+      }
+      lock = granted;
+      granted.addEventListener("release", () => {
+        lock = null;
+        if (!isStopped) {
+          onChange(false);
+        }
       });
-      return true;
+      onChange(true);
     } catch (error) {
       console.warn("Wake Lock request failed:", error);
-      return false;
+    } finally {
+      isAsking = false;
     }
-  }
-  return false;
-}
-
-export async function releaseWakeLock() {
-  if (wakeLockSentinel) {
-    try {
-      await wakeLockSentinel.release();
-      wakeLockSentinel = null;
-    } catch (error) {
-      console.warn("Wake Lock release error:", error);
-    }
-  }
+  };
+  document.addEventListener("visibilitychange", request);
+  request();
+  return () => {
+    isStopped = true;
+    document.removeEventListener("visibilitychange", request);
+    lock?.release().catch((error) => console.warn("Wake Lock release error:", error));
+    onChange(false);
+  };
 }
 
 function createAudioContext() {

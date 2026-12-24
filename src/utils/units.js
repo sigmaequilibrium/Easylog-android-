@@ -19,5 +19,9 @@ export const convertTrip = (trip, from, to) => {
   if (trip.calibrationDrift != null) {
     converted.calibrationDrift = convert(trip.calibrationDrift, from, to);
   }
+  // A running trip that has stopped, see services/liveTrip.js.
+  if (trip.stop) {
+    converted.stop = { ...trip.stop, distance: convert(trip.stop.distance, from, to) };
+  }
   return converted;
 };

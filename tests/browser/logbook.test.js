@@ -48,6 +48,26 @@ test("a full storage does not close the app, and the trip is saved when there is
   });
 });
 
+test("a trip keeps the time of its end when the storage is full", async () => {
+  const storage = { ...oneTrip, easylog_active_trip: runningTrip({ distance: 12.3 }) };
+  await openApp({ storage }, async (page) => {
+    await fillStorage(page);
+    await page.getByRole("button", { name: /End Trip & Save Logbook/ }).click();
+    const endedAt = await page.evaluate(() => Date.now());
+    await page.clock.fastForward("10:00");
+    // Another window makes room and stores a car. The app puts what is not stored yet on top.
+    await page.evaluate(() => {
+      localStorage.removeItem("other_app");
+      localStorage.setItem("easylog_vehicles", '["CAR-1","CAR-2"]');
+      window.dispatchEvent(new StorageEvent("storage", { key: "easylog_vehicles" }));
+    });
+    await page.getByRole("button", { name: /Save to Logbook/ }).click();
+    const { end } = (await stored(page, "easylog_trips")).find(({ id }) => id === "running");
+    assert.ok(Math.abs(Date.parse(end.timestamp) - endedAt) < 5000, end.timestamp);
+    assert.deepEqual(await stored(page, "easylog_vehicles"), ["CAR-1", "CAR-2"]);
+  });
+});
+
 test("a photo is stored small enough for a full logbook", async () => {
   const storage = {
     easylog_vehicles: ["CAR-1"],

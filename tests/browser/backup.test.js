@@ -7,10 +7,12 @@ import { addTrip, openApp, runningTrip, stored, trip } from "./app.js";
 const photo = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const first = trip({ id: "a" });
 const withPhoto = { ...first, end: { ...first.end, imageUrl: photo } };
+// Where the browser of the tests says it is. So the running trip gets no farther.
+const lastFix = { latitude: -33.8688, longitude: 151.2093, accuracy: 5, time: 1770678000000 };
 const logbook = {
   easylog_vehicles: ["CAR-1"],
   easylog_trips: [withPhoto, trip({ id: "b", hoursAgo: 5 })],
-  easylog_active_trip: runningTrip({ distance: 14.6 }),
+  easylog_active_trip: runningTrip({ distance: 14.6, lastFix }),
 };
 const settings = {
   easylog_bt_config: { deviceName: "Hilux", vehicleReg: "CAR-1", autoEndTrip: true },

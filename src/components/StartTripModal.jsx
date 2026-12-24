@@ -13,9 +13,10 @@ import {
   User,
   X,
 } from "lucide-react";
-import { playStartTone, vibrate } from "../services/deviceFeedback";
+import { isExactPlace } from "../services/distance";
 import { reverseGeocode } from "../services/geocoding";
 import { isNearPlace, loadHomeWorkConfig } from "../services/homeWork";
+import { placeOf } from "../services/liveTrip";
 import { getCurrentPosition } from "../services/location";
 
 export const StartTripModal = ({
@@ -28,8 +29,10 @@ export const StartTripModal = ({
   distanceUnit,
 }) => {
   const [f, setF] = useState("");
-  const [x, setX] = useState("");
-  const [y, setY] = useState("work");
+  // What the driver has typed. Null as long as the last trip of the car gives the odometer.
+  const [typedOdo, setTypedOdo] = useState(null);
+  // What the driver has tapped. Null as long as the home and work rules give the type.
+  const [tappedType, setTappedType] = useState(null);
   const [M, setM] = useState("");
   const [A, setA] = useState("");
   const [j, setJ] = useState(true);
@@ -39,32 +42,17 @@ export const StartTripModal = ({
   const [H, setH] = useState(false);
   const [q, setQ] = useState(false);
   const [K, setK] = useState("");
-  const Le = (k = true) => {
+  const Le = () => {
     setJ(true);
     setF_1(null);
-    getCurrentPosition(k)
-      .then(async (C) => {
-        const { latitude, longitude, accuracy } = C.coords;
-        let se = "";
-        try {
-          se = await reverseGeocode(latitude, longitude);
-        } catch {
-          se = `${latitude.toFixed(4)}°, ${longitude.toFixed(4)}°`;
-        }
-        const oe = {
-          latitude,
-          longitude,
-          accuracy,
-          address: se || `${latitude.toFixed(4)}°, ${longitude.toFixed(4)}°`,
-          timestamp: new Date().toISOString(),
-        };
-        setV(oe);
+    getCurrentPosition()
+      .then(async ({ coords: { latitude, longitude, accuracy } }) => {
+        const place = placeOf({ latitude, longitude, accuracy, time: Date.now() });
         setJ(false);
-        const ae = loadHomeWorkConfig();
-        if (ae.autoDetectHomeAsPersonal && isNearPlace(oe, ae.home)) {
-          setY("personal");
-        } else if (ae.autoDetectWorkAsBusiness && isNearPlace(oe, ae.work)) {
-          setY("work");
+        setV((known) => (isExactPlace(known) && !isExactPlace(place) ? known : place));
+        if (isExactPlace(place)) {
+          const address = await reverseGeocode(latitude, longitude);
+          setV((known) => (known === place ? { ...place, address } : known));
         }
       })
       .catch((C) => {
@@ -72,47 +60,44 @@ export const StartTripModal = ({
         const I = C?.message || "Unable to retrieve GPS coordinates.";
         setF_1(I);
         setJ(false);
-        setV(
-          (te) =>
-            te || {
-              latitude: 0,
-              longitude: 0,
-              accuracy: 100,
-              address: "Current Location (Pending GPS lock)",
-              timestamp: new Date().toISOString(),
-            },
-        );
       });
   };
+  // Only when the dialog opens: a car that is added meanwhile must not reset what the driver has
+  // entered.
   useEffect(() => {
     if (!isOpen) {
       return;
     }
-    const k = vehicles.length > 0 ? vehicles[0] : "";
-    setF(k);
-    if (k) {
-      const C = lastKnownOdoForVehicle(k);
-      setX(C ? C.toString() : "0");
-    } else {
-      setX("0");
-    }
+    setF(vehicles[0] || "");
+    setTypedOdo(null);
+    setTappedType(null);
     setM("");
     setA("");
     setH(false);
-    Le(true);
-  }, [isOpen, vehicles]);
+    Le();
+  }, [isOpen]);
+  // A plate that is typed, but not confirmed, counts too.
+  const vehicle = (q && K.trim().toUpperCase()) || f;
+  const x = typedOdo ?? String(lastKnownOdoForVehicle(vehicle) || 0);
+  // A rough position can be kilometres off. Then the trip starts at the first exact one.
+  const isExact = isExactPlace(v);
+  const rules = loadHomeWorkConfig();
+  const isAtHome = isExact && isNearPlace(v, rules.home);
+  const y = tappedType ?? (isAtHome && rules.autoDetectHomeAsPersonal ? "personal" : "work");
+  const notice =
+    F || (v && !isExact ? `Your position is only known to ±${Math.round(v.accuracy)} m.` : null);
   const me = (k) => {
     setF(k);
-    const C = lastKnownOdoForVehicle(k);
-    if (C !== null && C > 0) {
-      setX(C.toString());
+    // The odometer was typed for another car.
+    if (lastKnownOdoForVehicle(k)) {
+      setTypedOdo(null);
     }
   };
   const xe = () => {
     if (K.trim()) {
       const k = K.trim().toUpperCase();
       onAddVehicle(k);
-      setF(k);
+      me(k);
       setK("");
       setQ(false);
     }
@@ -123,23 +108,17 @@ export const StartTripModal = ({
       alert("Please enter a valid starting odometer reading.");
       return;
     }
-    const startLocation = {
-      ...(v || {
-        latitude: 0,
-        longitude: 0,
-        timestamp: new Date().toISOString(),
-      }),
-      address: W.trim() || v?.address || "Current Location",
-    };
-    playStartTone();
-    vibrate("start");
+    const typedAddress = W.trim();
     onStartGpsTrip({
       startOdo,
-      vehicle: f,
+      vehicle,
       tripType: y,
+      tripTypeChosen: tappedType !== null,
       clientName: M.trim(),
       notes: A.trim(),
-      startLocation,
+      startLocation: isExact
+        ? { ...v, address: typedAddress || v.address }
+        : { latitude: 0, longitude: 0, address: typedAddress || "Acquiring GPS location..." },
     });
   };
   if (isOpen) {
@@ -173,7 +152,7 @@ export const StartTripModal = ({
                     ) : (
                       <MapPin
                         size={18}
-                        className={v?.latitude !== 0 ? "text-emerald-600" : "text-amber-500"}
+                        className={isExact ? "text-emerald-600" : "text-amber-500"}
                       />
                     )}
                   </div>
@@ -189,12 +168,13 @@ export const StartTripModal = ({
                     <p className="text-gray-700 mt-0.5 font-medium leading-snug">
                       {j
                         ? "Acquiring GPS coordinates..."
-                        : v?.address ||
-                          (v != null && v.latitude
-                            ? `${v.latitude.toFixed(4)}°, ${v.longitude.toFixed(4)}°`
-                            : "Location pending")}
+                        : isExact
+                          ? v.address
+                          : v
+                            ? "Approximate position only"
+                            : "Location pending"}
                     </p>
-                    {v && v.latitude !== 0 && (
+                    {isExact && (
                       <p className="text-[10px] font-mono text-gray-400 mt-0.5">
                         Lat: {v.latitude.toFixed(5)}, Lon: {v.longitude.toFixed(5)}
                       </p>
@@ -203,22 +183,22 @@ export const StartTripModal = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => Le(false)}
+                  onClick={Le}
                   title="Retry GPS Fix"
                   className="p-1.5 text-indigo-600 hover:bg-white/80 rounded-lg border border-indigo-200 transition shrink-0 ml-1"
                 >
                   <RefreshCw size={13} className={j ? "animate-spin" : ""} />
                 </button>
               </div>
-              {F && (
+              {notice && (
                 <div className="bg-amber-100/70 border border-amber-200/90 rounded-lg p-2 text-[10.5px] text-amber-900 space-y-1">
                   <div className="flex items-center space-x-1 font-semibold">
                     <CircleAlert size={12} className="text-amber-700 shrink-0" />
-                    <span>GPS Notice: {F}</span>
+                    <span>GPS Notice: {notice}</span>
                   </div>
                   <p className="text-gray-600 leading-tight">
                     Ensure phone Location is turned on and your browser or app has permission. You
-                    can still tap Start below — GPS will automatically lock once movement begins.
+                    can still tap Start below. The first exact position is then saved as the start.
                   </p>
                   {!H && (
                     <button
@@ -310,7 +290,7 @@ export const StartTripModal = ({
               <input
                 type="number"
                 value={x}
-                onChange={(k) => setX(k.target.value)}
+                onChange={(k) => setTypedOdo(k.target.value)}
                 placeholder="0"
                 className="w-full px-3 py-2.5 text-base font-mono font-bold bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
               />
@@ -323,7 +303,7 @@ export const StartTripModal = ({
                 <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block">
                   Trip Purpose
                 </label>
-                {v && isNearPlace(v, loadHomeWorkConfig().home) && (
+                {isAtHome && (
                   <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">
                     🏠 At Home (ATO Commute: Personal)
                   </span>
@@ -332,7 +312,7 @@ export const StartTripModal = ({
               <div className="grid grid-cols-2 gap-2 bg-gray-100 p-1 rounded-xl">
                 <button
                   type="button"
-                  onClick={() => setY("work")}
+                  onClick={() => setTappedType("work")}
                   className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center ${y === "work" ? "bg-white text-indigo-600 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}
                 >
                   <Briefcase size={14} className="mr-1.5" />
@@ -340,7 +320,7 @@ export const StartTripModal = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setY("personal")}
+                  onClick={() => setTappedType("personal")}
                   className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center ${y === "personal" ? "bg-white text-green-700 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}
                 >
                   <User size={14} className="mr-1.5" />

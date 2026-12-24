@@ -40,7 +40,13 @@ import { TripList } from "./components/TripList";
 import { TripSummaryModal } from "./components/TripSummaryModal";
 import { VerificationQueue } from "./components/VerificationQueue";
 import { HIGH_ACCURACY_KEY, TRACKING_MODE_KEY, WAKE_LOCK_KEY } from "./constants/storageKeys";
-import { repairAddresses } from "./services/addressRepair";
+import {
+  isUnresolved,
+  lookUpPlaces,
+  repairAddresses,
+  unresolvedPlaces,
+  withAddress,
+} from "./services/addressRepair";
 import {
   createBackup,
   describeRestore,
@@ -68,18 +74,27 @@ import {
 import {
   getCalibrationStatus,
   getOverdueCalibrations,
+  isFirstReading,
   renameCalibration,
 } from "./services/calibration";
+import { keepScreenOn, playStartTone, playStopTone, vibrate } from "./services/deviceFeedback";
+import { addFix, isExactPlace } from "./services/distance";
+import { reverseGeocode } from "./services/geocoding";
+import { classifyHomeWorkTrip } from "./services/homeWork";
+import { getCurrentPosition } from "./services/location";
 import {
-  playStartTone,
-  playStopTone,
-  releaseWakeLock,
-  requestWakeLock,
-  vibrate,
-} from "./services/deviceFeedback";
-import { isPlaceholderAddress, reverseGeocode } from "./services/geocoding";
-import { classifyHomeWorkTrip, isNearPlace, loadHomeWorkConfig } from "./services/homeWork";
-import { getCurrentPosition, haversineDistance } from "./services/location";
+  completedTrip,
+  FRESH,
+  isFalseStart,
+  placeOf,
+  resumeTrip,
+  SHORT_STOP,
+  stopTrip,
+  takeOverCarTrip,
+  withHomeType,
+  withLatePlace,
+  withoutLiveFields,
+} from "./services/liveTrip";
 import { logbook } from "./services/logbook";
 import { notifyCalibrationDue } from "./services/notifications";
 import { SAMPLE_TRIPS, isSampleTrip, ownTripFromSample } from "./services/sampleTrips";
@@ -150,18 +165,28 @@ export function App() {
   const [z, setZ] = useState(() => isSwitchedOn(WAKE_LOCK_KEY));
   const [G, setG_1] = useState(() => isSwitchedOn(HIGH_ACCURACY_KEY));
   const [_, set_] = useState(false);
-  // The id of the trip whose summary is open.
-  const [T, setT] = useState(null);
   const R = e?.distance || 0;
   const [currentSpeed, setCurrentSpeed] = useState(0);
   const [durationSeconds, setDurationSeconds] = useState(0);
-  const [S, setS_1] = useState(() => (e?.trackingMode === "gps" && e.startLocation) || null);
+  const [S, setS_1] = useState(null);
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
   const [isStationary, setIsStationary] = useState(false);
   const [isWakeLockActive, setIsWakeLockActive] = useState(false);
   const [C, setC] = useState(false);
   const [te, setTe] = useState(loadBluetoothConfig);
   const [se, setSe] = useState(() => localStorage.getItem(PASSENGER_MODE_KEY) === "true");
+  // The newest exact position of the phone during the running trip, with its time.
+  const newestFix = useRef(null);
+  // When the running trip last got farther.
+  const movedAt = useRef(0);
+  // The id of a trip that the car has ended and that needs no review. It gets saved as soon as the
+  // phone knows where it is.
+  const [endingId, setEndingId] = useState(null);
+  // The stopped trip with what the driver has typed into the open summary so far.
+  const reviewedTrip = useRef(null);
+  // The newest version of the functions that links, the car and a beacon call. They may do so long
+  // after the render that has set them up.
+  const automation = useRef({});
   const aeRef = useRef(false);
   const [be, setBe] = useState(false);
   const [je, setJe] = useState(null);
@@ -261,13 +286,13 @@ export function App() {
         aeRef.current = true;
         window.history.replaceState({}, document.title, window.location.pathname);
         setTimeout(() => {
-          Un(ge || undefined);
+          automation.current.start(ge || undefined);
         }, 500);
       } else if (X === "end_trip" || X === "bluetooth_end") {
         aeRef.current = true;
         window.history.replaceState({}, document.title, window.location.pathname);
         setTimeout(() => {
-          Zr();
+          automation.current.end();
         }, 500);
       } else if (X === "verify_trips") {
         aeRef.current = true;
@@ -281,8 +306,7 @@ export function App() {
       setGe(true);
     };
     const Y = (J) => {
-      const X = J?.detail?.vehicleReg || a[0] || "";
-      Gs(X);
+      automation.current.calibrate(J?.detail?.vehicleReg);
     };
     window.addEventListener("open-verification-queue", D);
     window.addEventListener("open-calibration-dialog", Y);
@@ -290,34 +314,34 @@ export function App() {
       const X = J?.detail?.vehicle;
       const ge = J?.detail?.device;
       const Se = J?.detail?.macAddress;
-      Un(X, ge, Se);
+      automation.current.start(X, ge, Se);
     };
     const $ = () => {
-      Zr();
+      automation.current.end();
     };
     window.addEventListener("android_bluetooth_connected", Q);
     window.addEventListener("android_bluetooth_disconnected", $);
     window.EasyLogNative = {
       isNative: true,
       onBluetoothConnected: (J, X, ge) => {
-        Un(X, J, ge);
+        automation.current.start(X, J, ge);
       },
-      onBluetoothDisconnected: () => {
-        Zr();
-      },
+      onBluetoothDisconnected: $,
       setPassengerMode: (J) => {
-        onPassengerModeToggle(J);
+        automation.current.setPassengerMode(J);
       },
-      isTripActive: () => !!e,
+      isTripActive: () => !!logbook.getState().activeTrip,
     };
-    syncAndroidBridgePreferences(te, se);
     return () => {
       window.removeEventListener("open-verification-queue", D);
       window.removeEventListener("open-calibration-dialog", Y);
       window.removeEventListener("android_bluetooth_connected", Q);
       window.removeEventListener("android_bluetooth_disconnected", $);
     };
-  }, [s, a, e, se, te]);
+  }, []);
+  useEffect(() => {
+    syncAndroidBridgePreferences(te, se);
+  }, [se, te]);
   useEffect(() => {
     saveSetting(TRACKING_MODE_KEY, g);
   }, [g]);
@@ -329,108 +353,103 @@ export function App() {
   }, [G]);
   useEffect(() => repairAddresses(logbook), []);
   // Asks for the start address of the running trip. The answer may come when it has ended.
-  const findStartAddress = async (id, latitude, longitude) => {
-    const address = await reverseGeocode(latitude, longitude);
-    if (address && !isPlaceholderAddress(address)) {
+  const findStartAddress = async (id, place) => {
+    const address = await reverseGeocode(place.latitude, place.longitude);
+    if (!isUnresolved(address)) {
       setE((trip) =>
-        trip?.id === id
-          ? {
-              ...trip,
-              startLocation: { latitude, longitude, ...trip.startLocation, address },
-              start: {
-                ...trip.start,
-                location: { latitude, longitude, ...trip.start.location, address },
-              },
-            }
-          : trip,
+        trip?.id === id ? withHomeType(withAddress([trip], place, address)[0]) : trip,
       );
+    }
+  };
+  // Takes in a position of the phone. It shows where the car is, and gives the running trip its
+  // distance and, if that is missing, its start point.
+  const takePosition = (id, { coords }) => {
+    const { activeTrip: before, unit } = logbook.getState();
+    if (before?.id !== id) {
+      return;
+    }
+    const { latitude, longitude, accuracy, speed } = coords;
+    setGpsAccuracy(accuracy);
+    const kmh = speed > 0 ? speed * 3.6 : 0;
+    setCurrentSpeed(unit === "mi" ? kmh * 0.621371 : kmh);
+    const fix = { latitude, longitude, accuracy, speed, time: Date.now() };
+    if (!isExactPlace(fix)) {
+      return;
+    }
+    newestFix.current = fix;
+    setS_1((known) => ({
+      ...placeOf(fix),
+      address: known?.address || "Tracking GPS route...",
+    }));
+    logbook.change((log) => {
+      if (log.activeTrip?.id !== id) {
+        return {};
+      }
+      const trip = withLatePlace(addFix(log.activeTrip, fix, log.unit), fix, log.unit);
+      const hasNewStart = trip.startLocation !== log.activeTrip.startLocation;
+      return { activeTrip: hasNewStart ? withHomeType(trip) : trip };
+    });
+    const { activeTrip: trip } = logbook.getState();
+    if (trip?.id !== id) {
+      return;
+    }
+    const { distance, startLocation } = trip;
+    if (distance !== before.distance) {
+      movedAt.current = Date.now();
+      setIsStationary(false);
+    } else if (Date.now() - movedAt.current > 180000) {
+      setIsStationary(true);
+    }
+    if (startLocation?.latitude && isUnresolved(startLocation.address)) {
+      findStartAddress(id, startLocation);
+    }
+  };
+  // The newest position may be old: the app may have been asleep or was only just opened.
+  const hasFreshPosition = () =>
+    !!newestFix.current && Date.now() - newestFix.current.time <= FRESH;
+  const refreshPosition = async (id) => {
+    if (hasFreshPosition()) {
+      return;
+    }
+    try {
+      takePosition(id, await getCurrentPosition(true, { useInternetAddress: false }));
+    } catch (error) {
+      console.warn("Could not get a position for the end of the trip", error);
     }
   };
   useEffect(() => {
     if (!e || e.trackingMode !== "gps") {
       return;
     }
-    if (z) {
-      requestWakeLock().then(setIsWakeLockActive);
-    }
+    const { id } = e;
     const D = new Date(e.start.timestamp).getTime();
+    // The dialog has just looked up where the car is. After a start by the car or a reload nobody has.
+    const isAddressKnown =
+      isExactPlace(e.startLocation) &&
+      !isUnresolved(e.startLocation.address) &&
+      Date.now() - D < 10000;
     const Y = setInterval(() => {
       const Ee = Math.max(0, Math.floor((Date.now() - D) / 1000));
       setDurationSeconds(Ee);
     }, 1000);
-    let Q = e.startLocation?.latitude || null;
-    let $ = e.startLocation?.longitude || null;
-    let J = Date.now();
-    let trackedDistance = e.distance || 0;
+    newestFix.current = null;
+    movedAt.current = Date.now();
+    setIsStationary(false);
+    const showAddress = async () => {
+      if (newestFix.current) {
+        const { latitude, longitude } = newestFix.current;
+        const address = await reverseGeocode(latitude, longitude);
+        setS_1((known) => known && { ...known, address });
+      }
+    };
     let X = null;
     if (typeof navigator !== "undefined" && "geolocation" in navigator) {
       X = navigator.geolocation.watchPosition(
         (Ee) => {
-          const { latitude, longitude, accuracy, speed } = Ee.coords;
-          setGpsAccuracy(accuracy);
-          const _t = speed !== null && speed >= 0 ? speed * 3.6 : 0;
-          const Kt = b === "mi" ? _t * 0.621371 : _t;
-          setCurrentSpeed(Kt);
-          setS_1((ne) => ({
-            latitude,
-            longitude,
-            accuracy,
-            timestamp: new Date().toISOString(),
-            address: ne?.address || "Tracking GPS route...",
-          }));
-          if (!(accuracy > 100)) {
-            const trip = logbook.getState().activeTrip;
-            if (trip?.id !== e.id) {
-              return;
-            }
-            const known = trip.startLocation?.address || trip.start.location?.address;
-            const isUnknown = isPlaceholderAddress(known);
-            if (!Q || Q === 0) {
-              Q = latitude;
-              $ = longitude;
-              const start = {
-                latitude,
-                longitude,
-                accuracy,
-                timestamp: trip.startLocation?.timestamp || new Date().toISOString(),
-                address: isUnknown ? "Resolving start address..." : known,
-              };
-              setE((ne) => ({
-                ...ne,
-                startLocation: start,
-                start: { ...ne.start, location: start },
-              }));
-            }
-            if (isUnknown) {
-              const place = trip.startLocation?.latitude ? trip.startLocation : trip.start.location;
-              findStartAddress(e.id, place?.latitude || latitude, place?.longitude || longitude);
-            }
-            if (Q !== null && $ !== null) {
-              const ne = haversineDistance(Q, $, latitude, longitude, b);
-              if (ne >= (b === "mi" ? 0.005 : 0.008) || _t > 3) {
-                J = Date.now();
-                setIsStationary(false);
-                trackedDistance += ne;
-                // A second window may record the same trip. It must not be counted twice.
-                logbook.change(({ activeTrip, unit }) =>
-                  activeTrip?.id === e.id && unit === b
-                    ? {
-                        activeTrip: {
-                          ...activeTrip,
-                          distance: Math.max(activeTrip.distance || 0, trackedDistance),
-                        },
-                      }
-                    : {},
-                );
-                Q = latitude;
-                $ = longitude;
-              } else if (Date.now() - J > 180000) {
-                setIsStationary(true);
-              }
-            } else {
-              Q = latitude;
-              $ = longitude;
-            }
+          const isFirst = !newestFix.current;
+          takePosition(id, Ee);
+          if (isFirst && !isAddressKnown) {
+            showAddress();
           }
         },
         (Ee) => {
@@ -443,31 +462,21 @@ export function App() {
         },
       );
     }
-    const ge = setInterval(() => {
-      if (Q && $) {
-        reverseGeocode(Q, $).then((address) => {
-          setS_1((Fe) => {
-            if (Fe) {
-              return {
-                ...Fe,
-                address,
-              };
-            }
-            return null;
-          });
-        });
-      }
-    }, 35000);
+    const ge = setInterval(showAddress, 35000);
     return () => {
       clearInterval(Y);
       clearInterval(ge);
       if (X !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(X);
       }
-      releaseWakeLock();
-      setIsWakeLockActive(false);
     };
-  }, [e?.id, e?.trackingMode, z, G, b]);
+  }, [e?.id, e?.trackingMode, G]);
+  const isGpsTrip = e?.trackingMode === "gps";
+  useEffect(() => {
+    if (isGpsTrip && z) {
+      return keepScreenOn(setIsWakeLockActive);
+    }
+  }, [isGpsTrip, z]);
   const lastKnownOdoForVehicle = (D) => Math.round(Re(D)?.end.value ?? 0) || null;
   const ta = () => {
     if (g === "gps") {
@@ -487,101 +496,87 @@ export function App() {
     showNotification("A trip is already currently active.", "error");
     return false;
   };
-  const onStartGpsTrip = (D) => {
-    if (D.vehicle) {
-      onAddVehicle(D.vehicle);
-    }
-    const Y = {
-      id: newId(),
-      start: {
-        value: D.startOdo,
-        timestamp: new Date().toISOString(),
-        location: D.startLocation,
-      },
-      distance: 0,
-      status: "active",
-      tripType: D.tripType,
-      clientName: D.clientName,
-      notes: D.notes,
-      registrationNumber: D.vehicle,
-      trackingMode: "gps",
-      startLocation: D.startLocation,
-    };
-    set_(false);
-    if (!startTrip(Y)) {
-      return;
+  const newGpsTrip = (startOdo, startLocation, details) => ({
+    id: newId(),
+    start: { value: startOdo, timestamp: new Date().toISOString(), location: startLocation },
+    distance: 0,
+    status: "active",
+    trackingMode: "gps",
+    startLocation,
+    ...details,
+  });
+  // Without a start point yet, the first exact position is the start.
+  const startGpsTrip = (trip) => {
+    if (!startTrip(trip)) {
+      return false;
     }
     setDurationSeconds(0);
     setCurrentSpeed(0);
-    setS_1(D.startLocation);
-    if (
-      isPlaceholderAddress(D.startLocation?.address) &&
-      D.startLocation?.latitude &&
-      D.startLocation?.longitude &&
-      D.startLocation.latitude !== 0
-    ) {
-      findStartAddress(Y.id, D.startLocation.latitude, D.startLocation.longitude);
+    setS_1(trip.startLocation.latitude ? trip.startLocation : null);
+    setWs(false);
+    playStartTone();
+    vibrate("start");
+    return true;
+  };
+  // What the car has driven since its last trip without the logbook, or null.
+  const findGap = (vehicle, currentOdo, time = new Date().toISOString()) => {
+    const { trips } = logbook.getState();
+    const last = Re(vehicle)?.end;
+    // The reading as the user sees it: a converted one has decimals.
+    const lastOdo = Math.round(last?.value ?? 0);
+    if (!last || currentOdo <= lastOdo || isFirstReading(vehicle, currentOdo, trips)) {
+      return null;
+    }
+    return {
+      gap: currentOdo - lastOdo,
+      lastOdo,
+      currentOdo,
+      vehicle,
+      lastTime: last.timestamp,
+      time,
+    };
+  };
+  const onStartGpsTrip = ({ startOdo, vehicle, startLocation, ...entries }) => {
+    set_(false);
+    const trip = newGpsTrip(startOdo, startLocation, { ...entries, registrationNumber: vehicle });
+    const running = logbook.getState().activeTrip;
+    if (running?.triggerSource === "bluetooth" && !running.stop) {
+      // The car has connected while the form was open.
+      setE((activeTrip) => activeTrip && takeOverCarTrip(activeTrip, trip));
+    } else if (!startGpsTrip(trip)) {
+      return;
     }
     showNotification("GPS tracking active! Drive safely.", "success");
+    // The trip is recorded from the first metre. The question about a gap can wait until then.
+    const gap = findGap(vehicle, startOdo, trip.start.timestamp);
+    if (gap) {
+      setEn(gap);
+      setHi(true);
+    }
   };
-  const onEndTrip = async () => {
+  // The summary opens at once. It looks up the addresses itself. When the car has just ended the
+  // trip too, the driver counts.
+  const onEndTrip = () => {
     playStopTone();
     vibrate("stop");
-    if (
-      e?.startLocation &&
-      e.startLocation.latitude &&
-      e.startLocation.longitude &&
-      e.startLocation.latitude !== 0
-    ) {
-      const $ = e.startLocation.address;
-      if (isPlaceholderAddress($)) {
-        await findStartAddress(e.id, e.startLocation.latitude, e.startLocation.longitude);
-      }
-    }
-    if (S && S.latitude !== 0) {
-      try {
-        const $ = await reverseGeocode(S.latitude, S.longitude);
-        if ($ && !isPlaceholderAddress($)) {
-          setS_1((J) => {
-            if (J) {
-              return {
-                ...J,
-                address: $,
-              };
-            }
-            return null;
-          });
-        }
-      } catch {}
-    }
-    const D = loadHomeWorkConfig();
-    const Y =
-      S && S.latitude !== 0
-        ? {
-            ...S,
-          }
-        : undefined;
-    const Q = classifyHomeWorkTrip(e?.startLocation, Y, D);
-    if (Q.recommendedType) {
-      setE(($) => {
-        if ($?.id === e.id) {
-          return {
-            ...$,
-            tripType: Q.recommendedType || $.tripType,
-            notes: $.notes || Q.reason || undefined,
-          };
-        }
-        return $;
-      });
-    }
-    setT(e.id);
+    setEndingId(null);
+    const fix = newestFix.current;
+    const time = Date.now();
+    setE((trip) => trip && stopTrip(resumeTrip(trip), fix, b, { time }));
+    refreshPosition(e.id);
+  };
+  // Finds the missing addresses of a trip that has just been saved.
+  const findAddresses = (id) => {
+    const trip = logbook.getState().trips.find((saved) => saved.id === id);
+    lookUpPlaces(unresolvedPlaces([trip]), logbook.change);
   };
   // Moves the running trip into the logbook. Does nothing when it has already ended.
-  const finishTrip = (trip) => {
+  const finishTrip = (finished) => {
     logbook.refresh();
-    if (logbook.getState().activeTrip?.id !== trip.id) {
+    if (logbook.getState().activeTrip?.id !== finished.id) {
       return false;
     }
+    const trip = withoutLiveFields(finished);
     const isStored = changeTrips((log) => ({
       trips: withTrip(log.trips, trip),
       activeTrip: null,
@@ -594,15 +589,12 @@ export function App() {
         : "The storage is full. The trip is not saved yet.",
       isStored ? "success" : "error",
     );
+    if (isStored) {
+      findAddresses(trip.id);
+    }
     return isStored;
   };
-  const onSave = (D) => {
-    setT(null);
-    return finishTrip({
-      ...D,
-      verificationStatus: D.verificationStatus || "pending",
-    });
-  };
+  const onSave = (D) => finishTrip({ ...D, verificationStatus: D.verificationStatus || "pending" });
   const onPassengerModeToggle = (D) => {
     setSe(D);
     saveSetting(PASSENGER_MODE_KEY, String(D));
@@ -613,8 +605,9 @@ export function App() {
       "success",
     );
   };
-  const Un = async (D, Y, Q) => {
-    var Kt;
+  // Starts a trip because the car has connected or a link was opened. It starts at once, so that the
+  // car can also end it at once, and its start point is the first exact position.
+  const Un = (D, Y, Q) => {
     if (se) {
       showNotification(
         "Passenger Mode is active. Auto-tracking skipped to prevent logging passenger travel.",
@@ -622,255 +615,128 @@ export function App() {
       );
       return;
     }
-    if (e) {
+    const isDevice = !!(Y || Q);
+    const { vehicleReg, matchedMapping } = matchVehicleForDevice(Y, te, Q);
+    if (isDevice && !D && !matchedMapping) {
+      showNotification(`"${Y || Q}" belongs to no car, so no trip was started.`, "error");
+      return;
+    }
+    const running = logbook.getState().activeTrip;
+    if (running?.stop && Date.now() - Date.parse(running.stop.timestamp) > SHORT_STOP) {
+      // The drive before is over, but the driver has not saved it.
+      saveDrive(running);
+    } else if (running) {
+      if (running.stop?.byCar) {
+        setE((trip) => trip && resumeTrip(trip));
+      }
       showNotification("A trip is already currently active.", "success");
       return;
     }
-    let $ = D;
-    let J = te.defaultTripType || "work";
-    let X = Y;
-    if (Y || Q) {
-      const ne = matchVehicleForDevice(Y, te, Q);
-      if (!D && !ne.matchedMapping) {
-        showNotification(`"${Y || Q}" belongs to no car, so no trip was started.`, "error");
-        return;
-      }
-      if (ne.vehicleReg && !D) {
-        $ = ne.vehicleReg;
-      }
-      if (ne.tripType) {
-        J = ne.tripType;
-      }
-      if ((Kt = ne.matchedMapping) != null && Kt.deviceName) {
-        X = ne.matchedMapping.deviceName;
-      }
+    const plate = (
+      D ||
+      (isDevice && vehicleReg) ||
+      te.vehicleReg ||
+      a[0] ||
+      "MY-CAR"
+    ).toUpperCase();
+    const settings = matchedMapping ?? te.vehicleMappings?.find((car) => car.vehicleReg === plate);
+    const isStarted = startGpsTrip(
+      newGpsTrip(
+        lastKnownOdoForVehicle(plate) || 0,
+        { latitude: 0, longitude: 0, address: "Acquiring GPS location..." },
+        {
+          tripType: settings?.defaultTripType || te.defaultTripType || "work",
+          registrationNumber: plate,
+          triggerSource: "bluetooth",
+        },
+      ),
+    );
+    if (isStarted) {
+      const device = matchedMapping?.deviceName || Y;
+      showNotification(
+        `🚗 Connected to Car${device ? ` (${device})` : ""}! Auto-tracking started for ${plate}`,
+        "success",
+      );
     }
-    const ge = ($ || te.vehicleReg || a[0] || "MY-CAR").toUpperCase();
-    onAddVehicle(ge);
-    const Se = lastKnownOdoForVehicle(ge) || 0;
-    const id = newId();
-    let We = J;
-    let Ee = {
-      latitude: 0,
-      longitude: 0,
-      timestamp: new Date().toISOString(),
-      address: "Acquiring GPS location...",
-    };
-    try {
-      const ne = await getCurrentPosition(G);
-      const st = ne.coords.latitude;
-      const qe = ne.coords.longitude;
-      const accuracy = ne.coords.accuracy;
-      Ee = {
-        latitude: st,
-        longitude: qe,
-        accuracy,
-        timestamp: new Date().toISOString(),
-        address: `${st.toFixed(4)}°, ${qe.toFixed(4)}°`,
-      };
-      try {
-        const gt = await Promise.race([
-          reverseGeocode(st, qe),
-          new Promise((resolve, reject) => setTimeout(() => reject(new Error("timeout")), 1800)),
-        ]);
-        if (gt && !isPlaceholderAddress(gt)) {
-          Ee.address = gt;
-        }
-      } catch {}
-      const Zt = loadHomeWorkConfig();
-      if (Zt.autoDetectHomeAsPersonal && isNearPlace(Ee, Zt.home)) {
-        We = "personal";
-      }
-      reverseGeocode(st, qe)
-        .then((gt) => {
-          if (gt && !isPlaceholderAddress(gt)) {
-            const Ae = loadHomeWorkConfig();
-            const mn = {
-              latitude: st,
-              longitude: qe,
-              accuracy,
-              timestamp: new Date().toISOString(),
-              address: gt,
-            };
-            const St = classifyHomeWorkTrip(mn, null, Ae);
-            setS_1((at) => {
-              if (at) {
-                return {
-                  ...at,
-                  address: gt,
-                };
-              }
-              return mn;
-            });
-            setE((at) => {
-              if (at?.id !== id) {
-                return at;
-              }
-              const jn = St.isHomeTrip && Ae.autoDetectHomeAsPersonal ? "personal" : at.tripType;
-              return {
-                ...at,
-                tripType: jn,
-                startLocation: {
-                  ...(at.startLocation || Ee),
-                  latitude: st,
-                  longitude: qe,
-                  address: gt,
-                },
-                start: {
-                  ...at.start,
-                  location: {
-                    ...(at.start?.location || Ee),
-                    latitude: st,
-                    longitude: qe,
-                    address: gt,
-                  },
-                },
-              };
-            });
-          }
-        })
-        .catch((gt) => {
-          console.warn("Background reverse geocode failed on auto-start:", gt);
-        });
-    } catch (error) {
-      console.warn("Could not get initial GPS location for Bluetooth trip", error);
-    }
-    const Fe = {
-      id,
-      start: {
-        value: Se,
-        timestamp: new Date().toISOString(),
-        location: Ee,
-      },
-      distance: 0,
-      status: "active",
-      tripType: We,
-      registrationNumber: ge,
-      trackingMode: "gps",
-      triggerSource: "bluetooth",
-      startLocation: Ee,
-    };
-    if (!startTrip(Fe)) {
+  };
+  // Saves a trip whose drive is over, as it is. The driver can review it later.
+  const saveDrive = (stopped) => {
+    const trip = reviewedTrip.current ?? completedTrip(stopped);
+    if (!onSave(trip)) {
       return;
     }
-    setDurationSeconds(0);
-    setCurrentSpeed(0);
-    setS_1(Ee);
-    playStartTone();
-    vibrate("start");
-    const Pe = loadHomeWorkConfig();
-    const tt = Pe.autoDetectHomeAsPersonal && isNearPlace(Ee, Pe.home);
-    const Ne = X ? ` (${X})` : "";
-    const _t = tt
-      ? `🚗 Connected to Car${Ne}! Auto-tracking started for ${ge} (Home: Personal Commute)`
-      : `🚗 Connected to Car${Ne}! Auto-tracking started for ${ge}`;
-    showNotification(_t, "success");
+    const { isHomeTrip } = classifyHomeWorkTrip(trip.startLocation, trip.endLocation);
+    showNotification(
+      isHomeTrip && trip.tripType === "personal"
+        ? `🚗 Car Disconnected — Saved as Personal (Home Commute, ${trip.distance} ${b})`
+        : `🚗 Car Disconnected — Trip saved (${trip.distance} ${b})`,
+      "success",
+    );
   };
+  // Ends the trip because the car has disconnected or a link was opened.
   const Zr = async () => {
-    if (!e) {
+    const trip = logbook.getState().activeTrip;
+    if (!trip) {
       showNotification("No active trip to end.", "error");
       return;
     }
-    if (e.trackingMode === "gps") {
-      if (te.autoEndTrip) {
-        const D = Math.round(R * 10) / 10;
-        const Y = e.start.value + Math.round(D);
-        let Q = S?.address;
-        if ((!Q || isPlaceholderAddress(Q)) && S && S.latitude !== 0) {
-          try {
-            Q = await reverseGeocode(S.latitude, S.longitude);
-          } catch {}
-        }
-        let $ = e.startLocation || e.start.location;
-        let J = $?.address;
-        if ((!J || isPlaceholderAddress(J)) && $ && $.latitude && $.longitude && $.latitude !== 0) {
-          try {
-            const Ne = await reverseGeocode($.latitude, $.longitude);
-            if (Ne && !isPlaceholderAddress(Ne)) {
-              J = Ne;
-            }
-          } catch (error) {
-            console.warn("Could not reverse geocode start location on auto trip end", error);
-          }
-        }
-        if ($ && J) {
-          $ = {
-            ...$,
-            address: J,
-          };
-        }
-        const X = S
-          ? {
-              ...S,
-              address: Q,
-            }
-          : undefined;
-        const ge = loadHomeWorkConfig();
-        const Se = classifyHomeWorkTrip($, X, ge);
-        let We = e.tripType || "work";
-        let Ee = e.notes;
-        if (Se.recommendedType) {
-          We = Se.recommendedType;
-          if (!Ee && Se.reason) {
-            Ee = Se.reason;
-          }
-        }
-        const Fe = {
-          ...e,
-          status: "completed",
-          distance: D,
-          tripType: We,
-          notes: Ee,
-          start: {
-            ...e.start,
-            location: $,
-          },
-          startLocation: $,
-          end: {
-            value: Y,
-            timestamp: new Date().toISOString(),
-            location: X,
-          },
-          endLocation: X,
-        };
-        if (!onSave(Fe)) {
-          return;
-        }
-        playStopTone();
-        vibrate("stop");
-        const Pe =
-          Se.isHomeTrip && ge.autoDetectHomeAsPersonal
-            ? `🚗 Car Disconnected — Saved as Personal (Home Commute, ${D} ${b})`
-            : `🚗 Car Disconnected — Trip saved (${D} ${b})`;
-        showNotification(Pe, "success");
-        const tt = Fe.registrationNumber || te.vehicleReg || a[0];
-        if (tt) {
-          const Ne = getCalibrationStatus(tt, s);
-          if (Ne.isOverdue) {
-            setTimeout(() => {
-              notifyCalibrationDue(tt, Ne.daysSinceLastCalibration);
-              showNotification(
-                `⚠️ ${tt} is due for monthly odometer calibration (${Ne.daysSinceLastCalibration} days since last sync)`,
-                "error",
-              );
-            }, 1200);
-          }
-        }
-      } else {
-        onEndTrip();
-        showNotification("🚗 Car Disconnected — Review and save your trip", "success");
-        const D = e.registrationNumber || te.vehicleReg || a[0];
-        if (D) {
-          const Y = getCalibrationStatus(D, s);
-          if (Y.isOverdue) {
-            setTimeout(() => {
-              notifyCalibrationDue(D, Y.daysSinceLastCalibration);
-            }, 1200);
-          }
-        }
-      }
-    } else {
+    if (trip.trackingMode !== "gps") {
       ot();
+      return;
+    }
+    // It has ended already.
+    if (trip.stop) {
+      return;
+    }
+    playStopTone();
+    vibrate("stop");
+    // The end counts from now on, also when the phone falls asleep before it knows where it is.
+    const { id } = trip;
+    const fix = newestFix.current;
+    const time = Date.now();
+    setE((running) =>
+      running?.id === id ? stopTrip(running, fix, b, { time, byCar: true }) : running,
+    );
+    if (!hasFreshPosition()) {
+      const needsReview = !te.autoEndTrip && !isFalseStart(logbook.getState().activeTrip);
+      setEndingId(needsReview ? null : id);
+      await refreshPosition(id);
+    }
+    automation.current.endDrive(id);
+  };
+  const endDrive = (id) => {
+    setEndingId(null);
+    const trip = logbook.getState().activeTrip;
+    // The car may have connected again meanwhile, or the driver has ended the trip or goes on.
+    if (trip?.id !== id || !trip.stop?.byCar) {
+      return;
+    }
+    if (isFalseStart(trip)) {
+      setE((running) => (running?.id === id ? null : running));
+      showNotification("The car did not move, so no trip was saved.", "success");
+      return;
+    }
+    if (te.autoEndTrip) {
+      saveDrive(trip);
+    } else {
+      showNotification("🚗 Car Disconnected — Review and save your trip", "success");
+    }
+    const vehicle = trip.registrationNumber || te.vehicleReg || a[0];
+    if (!vehicle) {
+      return;
+    }
+    const { trips } = logbook.getState();
+    const { isOverdue, daysSinceLastCalibration } = getCalibrationStatus(vehicle, trips);
+    if (isOverdue) {
+      setTimeout(() => {
+        notifyCalibrationDue(vehicle, daysSinceLastCalibration);
+        if (te.autoEndTrip) {
+          showNotification(
+            `⚠️ ${vehicle} is due for monthly odometer calibration (${daysSinceLastCalibration} days since last sync)`,
+            "error",
+          );
+        }
+      }, 1200);
     }
   };
   const onViewMap = (D) => {
@@ -892,7 +758,10 @@ export function App() {
     const tagged = (trip) => (trip?.id === id ? { ...trip, tripType, clientName, notes } : trip);
     changeTrips((log) => ({
       trips: log.trips.map(tagged),
-      activeTrip: tagged(log.activeTrip),
+      activeTrip:
+        log.activeTrip?.id === id
+          ? { ...tagged(log.activeTrip), tripTypeChosen: true }
+          : log.activeTrip,
     }));
   };
   const ot = () => {
@@ -957,7 +826,9 @@ export function App() {
     }
   };
   const Re = (D) => {
-    const Y = s.filter((Q) => Q.registrationNumber === D && Q.status === "completed" && Q.end);
+    const Y = logbook
+      .getState()
+      .trips.filter((Q) => Q.registrationNumber === D && Q.status === "completed" && Q.end);
     if (Y.length === 0) {
       return null;
     }
@@ -971,33 +842,20 @@ export function App() {
       onAddVehicle(X);
     }
     if (m === "start") {
-      if (X) {
-        const ge = Re(X);
-        // The reading as the user sees it: a converted one has decimals.
-        const lastOdo = Math.round(ge?.end?.value ?? 0);
-        if (ge && ge.end && D > lastOdo) {
-          const gap = D - lastOdo;
-          if (gap > 0) {
-            setHn({
-              value: D,
-              imageUrl: Y,
-              notes: Q,
-              clientName: clientName_1,
-              tripType: J,
-              registrationNumber: X,
-            });
-            setEn({
-              gap,
-              lastOdo,
-              currentOdo: D,
-              vehicle: X,
-              lastTime: ge.end.timestamp,
-            });
-            setU(false);
-            setHi(true);
-            return;
-          }
-        }
+      const gap = X && findGap(X, D);
+      if (gap) {
+        setHn({
+          value: D,
+          imageUrl: Y,
+          notes: Q,
+          clientName: clientName_1,
+          tripType: J,
+          registrationNumber: X,
+        });
+        setEn(gap);
+        setU(false);
+        setHi(true);
+        return;
       }
       Gr({
         value: D,
@@ -1082,7 +940,7 @@ export function App() {
   };
   const onAddMissed = () => {
     setHi(false);
-    if (!En || !hn) {
+    if (!En) {
       return;
     }
     const D = {
@@ -1094,8 +952,8 @@ export function App() {
       },
       end: {
         value: En.currentOdo,
-        timestamp: new Date().toISOString(),
-        imageUrl: hn.imageUrl,
+        timestamp: En.time,
+        imageUrl: hn?.imageUrl,
       },
       distance: En.gap,
       tripType: "work",
@@ -1325,6 +1183,13 @@ export function App() {
         }
       });
     }
+  };
+  automation.current = {
+    start: Un,
+    end: Zr,
+    endDrive,
+    setPassengerMode: onPassengerModeToggle,
+    calibrate: (vehicle) => Gs(vehicle || a[0] || ""),
   };
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900 pb-20 font-sans">
@@ -1721,6 +1586,7 @@ export function App() {
         onAddMissed={onAddMissed}
         onIgnore={onIgnore}
         data={En}
+        isNextTripWaiting={!!hn}
         distanceUnit={b}
       />
       {Ws && (
@@ -1776,17 +1642,15 @@ export function App() {
           distanceUnit={b}
         />
       )}
-      {e && T === e.id && (
+      {e?.stop && e.id !== endingId && (
         <TripSummaryModal
-          isOpen
-          trip={e}
-          trackedDistance={R}
-          durationSeconds={durationSeconds}
-          endLocation={S}
+          key={e.id}
+          trip={completedTrip(e)}
           distanceUnit={b}
           allTrips={s}
+          reviewedTrip={reviewedTrip}
           onSave={onSave}
-          onCancel={() => setT(null)}
+          onCancel={() => setE((trip) => trip && resumeTrip(trip))}
         />
       )}
       {u && (
@@ -1849,8 +1713,8 @@ export function App() {
         passengerMode={se}
         onPassengerModeToggle={onPassengerModeToggle}
         isTripActive={!!e}
-        onSimulateConnect={() => Un()}
-        onSimulateDisconnect={() => Zr()}
+        onSimulateConnect={() => automation.current.start()}
+        onSimulateDisconnect={() => automation.current.end()}
         onOpenCalibration={(D) => Gs(D)}
         showNotification={showNotification}
       />
@@ -1863,8 +1727,8 @@ export function App() {
           vehicles={a}
           onAddVehicle={onAddVehicle}
           isTripActive={!!e}
-          onSimulateConnect={(D, Y, Q) => Un(D, Y, Q)}
-          onSimulateDisconnect={() => Zr()}
+          onSimulateConnect={(D, Y, Q) => automation.current.start(D, Y, Q)}
+          onSimulateDisconnect={() => automation.current.end()}
           showNotification={showNotification}
         />
       )}

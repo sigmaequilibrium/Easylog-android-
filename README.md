@@ -47,12 +47,14 @@ src/main.jsx               Entry point
 src/App.jsx                Main app: state, tracking logic, layout
 src/components/            Screens and modals (TripList, TripEditor, RouteMapModal,
                            OdometerScanner, BluetoothSetupModal, SettingsModal, ...)
-src/services/              The logbook, backups, Bluetooth, geocoding, notifications,
-                           calibration, permissions, odometer AI, trip prediction
+src/services/              The logbook, live trips and their distance, backups, Bluetooth,
+                           geocoding, notifications, calibration, permissions, odometer AI,
+                           trip prediction
 src/utils/, src/constants/ Small helpers and localStorage keys
 public/                    Icons and PWA manifest
 capacitor.config.json      For rebuilding the Android app (webDir: dist)
 tests/trip.js              Example trips for the tests
+tests/drive.js             Simulated drives for the tests, with the errors of real GPS
 tests/unit/                Tests of single functions and of the server
 tests/browser/             Tests of the app in Chromium (app.js: shared steps, phone.js:
                            stand-ins for GPS, car Bluetooth and alerts)
@@ -62,6 +64,11 @@ Trips, cars, the unit and the snapshots are stored in the browser. Only
 `src/services/logbook.js` reads and writes them. To change something, call
 `logbook.change(...)`: it starts from what is stored at that moment. So two open
 windows, or a late answer from the network, never undo each other's changes.
+
+`src/services/distance.js` counts the distance of a GPS trip, one position after
+another. It leaves out rough positions and the noise of a parked phone. Its tests
+drive at several speeds, with stops, gaps and reloads, and allow an error of 2 percent.
+What a trip does when it stops, goes on or gets saved is in `src/services/liveTrip.js`.
 
 Stack: React 18.3, Vite 6, Tailwind CSS 3.4, Leaflet 1.9.4, lucide-react 0.555.
 
