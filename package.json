@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "node server.js",
     "build": "vite build",
-    "start": "NODE_ENV=production node server.js",
-    "preview": "vite preview"
+    "start": "node server.js --production",
+    "preview": "vite preview",
+    "test:unit": "node --test tests/unit/*.test.js"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",

@@ -17,8 +17,21 @@ npm run dev          # app + API on http://localhost:3000
 
 For production: `npm run build && npm start`.
 
-Set `GEMINI_API_KEY` (see `.env.example`) to enable odometer photo scanning and
-AI trip tagging. In Google AI Studio this is set for you as a server-side secret.
+Set `GEMINI_API_KEY` to enable odometer photo scanning and AI trip tagging: copy
+`.env.example` to `.env` and put your key in it. The server reads `.env` when it
+starts. This needs Node 20.12 or newer. In Google AI Studio the key is set for you
+as a server-side secret.
+
+`PORT` picks another port. Other devices on your network can open the app too, such
+as your phone. `BIND_ADDRESS=127.0.0.1` keeps it to this computer.
+
+## Tests
+
+```bash
+npm run test:unit
+```
+
+The tests use the port 3210, `TEST_PORT` picks another.
 
 ## Project layout
 
@@ -34,6 +47,7 @@ src/services/              Bluetooth, geocoding, notifications, calibration,
 src/utils/, src/constants/ Small helpers and localStorage keys
 public/                    Icons and PWA manifest
 capacitor.config.json      For rebuilding the Android app (webDir: dist)
+tests/unit/                Tests of single functions and of the server
 ```
 
 Stack: React 18.3, Vite 6, Tailwind CSS 3.4, Leaflet 1.9.4, lucide-react 0.555.

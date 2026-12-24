@@ -18,12 +18,24 @@
 // depends on the server.
 // ---------------------------------------------------------------------------
 import express from "express";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI, Type } from "@google/genai";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Your own settings, see .env.example. A variable that is already set keeps its value.
+const envFile = path.join(__dirname, ".env");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+// "npm start" passes this flag. Setting NODE_ENV in the script itself fails on Windows.
+if (process.argv.includes("--production")) process.env.NODE_ENV = "production";
+
 const PORT = Number(process.env.PORT) || 3000;
+// By default other devices on the network can open the app too, such as your phone.
+// BIND_ADDRESS=127.0.0.1 keeps it to this computer.
+const BIND_ADDRESS = process.env.BIND_ADDRESS || "0.0.0.0";
 const isProd = process.env.NODE_ENV === "production";
 const MODELS = ["gemini-flash-latest", "gemini-2.5-flash"]; // same order as the app
 const USER_AGENT = "EasyLogAuto/1.8.5 (mileage logbook)";
@@ -201,7 +213,9 @@ if (isProd) {
   app.use(vite.middlewares);
 }
 
-app.listen(PORT, "0.0.0.0", () => {
+app.listen(PORT, BIND_ADDRESS, (error) => {
+  // Express also calls this when the port is already in use.
+  if (error) throw error;
   console.log(
     `EasyLogAuto running on http://localhost:${PORT}${ai ? "" : "  (GEMINI_API_KEY not set — AI features will fall back)"}`,
   );
