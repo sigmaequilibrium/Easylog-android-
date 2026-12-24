@@ -2318,17 +2318,6 @@ export function App() {
           showNotification={showNotification}
         />
       )}
-      {be && (
-        <RouteMapModal
-          isOpen={be}
-          onClose={() => setBe(false)}
-          trip={je || e || (s.length > 0 ? s[0] : null)}
-          allTrips={s}
-          distanceUnit={b}
-          onUpdateTrip={onUpdateTrip}
-          showNotification={showNotification}
-        />
-      )}
       {Ge && (
         <VerificationQueue
           isOpen={Ge}
@@ -2345,6 +2334,18 @@ export function App() {
             setGe(false);
             onEdit(D);
           }}
+          showNotification={showNotification}
+        />
+      )}
+      {/* After the queue, so that a map opened from there is on top of it. */}
+      {be && (
+        <RouteMapModal
+          isOpen={be}
+          onClose={() => setBe(false)}
+          trip={je || e || (s.length > 0 ? s[0] : null)}
+          allTrips={s}
+          distanceUnit={b}
+          onUpdateTrip={onUpdateTrip}
           showNotification={showNotification}
         />
       )}

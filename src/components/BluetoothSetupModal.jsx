@@ -959,7 +959,7 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                               </span>
                             )}
                           </div>
-                          <div className="text-[10px] text-gray-500 truncate flex items-center gap-2 mt-0.5">
+                          <div className="text-[10px] text-gray-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
                             <span>{P.brand}</span>
                             <span>•</span>
                             <span className="text-indigo-600 font-medium">{P.category}</span>
@@ -1210,25 +1210,25 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                       Play Store Production Architecture
                     </span>
                   </div>
-                  <div className="flex rounded-lg bg-gray-100 p-0.5 text-[10.5px]">
+                  <div className="flex gap-1 overflow-x-auto rounded-lg bg-gray-100 p-0.5 text-[10.5px]">
                     <button
                       type="button"
                       onClick={() => setG("receiver")}
-                      className={`flex-1 py-1 rounded-md font-semibold transition ${g === "receiver" ? "bg-white text-emerald-800 shadow-2xs font-bold" : "text-gray-500"}`}
+                      className={`flex-1 shrink-0 px-2 py-1 rounded-md font-semibold transition ${g === "receiver" ? "bg-white text-emerald-800 shadow-2xs font-bold" : "text-gray-500"}`}
                     >
                       CarBluetoothReceiver.kt
                     </button>
                     <button
                       type="button"
                       onClick={() => setG("manifest")}
-                      className={`flex-1 py-1 rounded-md font-semibold transition ${g === "manifest" ? "bg-white text-emerald-800 shadow-2xs font-bold" : "text-gray-500"}`}
+                      className={`flex-1 shrink-0 px-2 py-1 rounded-md font-semibold transition ${g === "manifest" ? "bg-white text-emerald-800 shadow-2xs font-bold" : "text-gray-500"}`}
                     >
                       AndroidManifest.xml
                     </button>
                     <button
                       type="button"
                       onClick={() => setG("service")}
-                      className={`flex-1 py-1 rounded-md font-semibold transition ${g === "service" ? "bg-white text-emerald-800 shadow-2xs font-bold" : "text-gray-500"}`}
+                      className={`flex-1 shrink-0 px-2 py-1 rounded-md font-semibold transition ${g === "service" ? "bg-white text-emerald-800 shadow-2xs font-bold" : "text-gray-500"}`}
                     >
                       TrackingService.kt
                     </button>
@@ -1388,6 +1388,25 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                       {z === "ios_start" ? "Copied" : "Copy"}
                     </button>
                   </div>
+                  <p className="text-gray-700">
+                    Create a second automation for when the car <strong>disconnects</strong>, and
+                    paste the end URL below:
+                  </p>
+                  <div className="flex gap-1 pt-1">
+                    <input
+                      type="text"
+                      readOnly
+                      value={Me.endUrl}
+                      className="w-full bg-gray-50 border border-gray-200 px-2 py-1.5 rounded-lg text-[10px] font-mono text-gray-700"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => Ge(Me.endUrl, "ios_end")}
+                      className="px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
+                    >
+                      {z === "ios_end" ? "Copied" : "Copy"}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -1431,6 +1450,25 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                       className="px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
                     >
                       {z === "samsung_start" ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <p className="text-gray-700">
+                    <strong>When routine ends:</strong>
+                    {" Open website URL > Paste the end URL below:"}
+                  </p>
+                  <div className="flex gap-1 pt-1">
+                    <input
+                      type="text"
+                      readOnly
+                      value={Me.endUrl}
+                      className="w-full bg-gray-50 border border-gray-200 px-2 py-1.5 rounded-lg text-[10px] font-mono text-gray-700"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => Ge(Me.endUrl, "samsung_end")}
+                      className="px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
+                    >
+                      {z === "samsung_end" ? "Copied" : "Copy"}
                     </button>
                   </div>
                 </div>

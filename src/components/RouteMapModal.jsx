@@ -302,8 +302,9 @@ export const RouteMapModal = ({
     const U = {
       ...trip,
       tripType: G.predictedTripType,
-      clientName: G.predictedClient || trip.clientName,
-      notes: G.predictedReason || trip.notes,
+      // What the driver wrote stays. The suggestion only fills an empty field.
+      clientName: trip.clientName || G.predictedClient,
+      notes: trip.notes || G.predictedReason,
     };
     onUpdateTrip(U);
     setT(true);

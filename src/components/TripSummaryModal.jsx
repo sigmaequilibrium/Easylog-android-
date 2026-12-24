@@ -76,11 +76,12 @@ export const TripSummaryModal = ({
     ).then((Te) => {
       setK(Te);
       setLe(false);
+      // The driver may have typed something while the suggestion was on its way.
       if (!trip.clientName && Te.predictedClient) {
-        setA(Te.predictedClient);
+        setA((typed) => typed || Te.predictedClient);
       }
       if (!trip.notes && Te.predictedReason) {
-        setJ(Te.predictedReason);
+        setJ((typed) => typed || Te.predictedReason);
       }
       if (Te.predictedTripType) {
         setV(Te.predictedTripType);

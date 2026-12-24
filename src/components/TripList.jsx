@@ -529,7 +529,7 @@ export const TripList = ({
           >
             <div className="p-4">
               <div className="flex justify-between items-start mb-3">
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {K && (
                       <button
@@ -603,14 +603,15 @@ export const TripList = ({
                     </button>
                   )}
                 </div>
-                <div className="text-right">
+                <div className="text-right shrink-0 pl-2">
                   <div className="flex flex-col items-end">
                     <div className="text-xl font-bold text-indigo-600">
                       {S.distance?.toLocaleString()}{" "}
                       <span className="text-sm font-normal text-gray-500">{distanceUnit}</span>
                     </div>
+                    {/* Without a mouse there is no hover, so touch screens always show the buttons. */}
                     <div
-                      className={`flex gap-1 mt-1 ${K ? "opacity-100" : "opacity-0 group-hover:opacity-100"} transition-opacity`}
+                      className={`flex gap-1 mt-1 ${K ? "opacity-100" : "opacity-0 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"} transition-opacity`}
                     >
                       {K && onOpenVerificationQueue && (
                         <button

@@ -118,7 +118,7 @@ export const TripEditor = ({
       if (C.predictedTripType) {
         setZ_1(C.predictedTripType);
       }
-      if (C.predictedClient) {
+      if (C.predictedClient && !m) {
         setM(C.predictedClient);
       }
       if (C.predictedReason && !R) {
@@ -386,7 +386,7 @@ export const TripEditor = ({
                 disabled={_e}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <label className="text-sm font-semibold text-gray-700 flex items-center">
                   <Hash size={14} className="mr-1.5 text-gray-400" />
@@ -397,7 +397,7 @@ export const TripEditor = ({
                     type="number"
                     value={b}
                     onChange={(le) => setB(le.target.value)}
-                    className="flex-1 px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono"
+                    className="flex-1 min-w-0 px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono"
                     disabled={_e}
                   />
                   <button
@@ -432,7 +432,7 @@ export const TripEditor = ({
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <label className="text-sm font-semibold text-gray-700 flex items-center">
                   <Hash size={14} className="mr-1.5 text-gray-400" />
@@ -443,7 +443,7 @@ export const TripEditor = ({
                     type="number"
                     value={G}
                     onChange={(le) => setG_1(le.target.value)}
-                    className="flex-1 px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono"
+                    className="flex-1 min-w-0 px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono"
                     disabled={_e}
                   />
                   <button
