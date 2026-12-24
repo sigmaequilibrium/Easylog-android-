@@ -11,7 +11,11 @@ import {
   X,
 } from "lucide-react";
 import { OdometerScanner } from "./OdometerScanner";
-import { buildCalibrationTrip, getCalibrationStatus } from "../services/calibration";
+import {
+  buildCalibrationTrip,
+  getCalibrationStatus,
+  isFirstReading,
+} from "../services/calibration";
 
 export const CalibrationModal = ({
   isOpen,
@@ -47,7 +51,8 @@ export const CalibrationModal = ({
   const prefilledValue = (x && lastKnownOdoForVehicle(x)) || 0;
   const R = parseInt(y, 10);
   const W = !isNaN(R) && R > 0;
-  const Z = W ? R - prefilledValue : 0;
+  const isFirst = W && x !== "" && isFirstReading(x, R, history);
+  const Z = W && !isFirst ? R - prefilledValue : 0;
   const H = x ? getCalibrationStatus(x, history) : null;
   const U = () => {
     if (!x) {
@@ -66,7 +71,7 @@ export const CalibrationModal = ({
     ) {
       return;
     }
-    const S = buildCalibrationTrip(x, R, prefilledValue, A, M);
+    const S = buildCalibrationTrip(x, R, prefilledValue, A, M, distanceUnit, isFirst);
     onSaveCalibrationTrip(S);
     showNotification?.(
       `Odometer calibrated for ${x}! Next trip begins at ${R.toLocaleString()} ${distanceUnit}.`,
@@ -123,6 +128,7 @@ export const CalibrationModal = ({
                 }}
                 className="w-full px-3.5 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-xl text-gray-800 font-mono font-medium focus:ring-2 focus:ring-amber-500 outline-none"
               >
+                {vehicles.length === 0 && <option value="">Add your car in Settings first</option>}
                 {vehicles.map((S) => (
                   <option key={S} value={S}>
                     {S}
@@ -235,13 +241,19 @@ export const CalibrationModal = ({
                 className={`p-3.5 rounded-2xl border ${Z === 0 ? "bg-emerald-50/70 border-emerald-200 text-emerald-900" : Z > 0 ? "bg-blue-50/70 border-blue-200 text-blue-900" : "bg-amber-50/70 border-amber-200 text-amber-900"}`}
               >
                 <div className="flex items-center justify-between text-xs font-bold mb-1">
-                  <span>Reconciliation Variance</span>
+                  <span>{isFirst ? "Starting Point" : "Reconciliation Variance"}</span>
                   <span className="font-mono text-sm">
-                    {Z > 0 ? `+${Z}` : Z} {distanceUnit}
+                    {isFirst ? R.toLocaleString() : Z > 0 ? `+${Z}` : Z} {distanceUnit}
                   </span>
                 </div>
                 <p className="text-[11px] leading-relaxed opacity-90">
-                  {Z === 0 && (
+                  {isFirst && (
+                    <>
+                      <strong>First reading of this car:</strong> Your logbook starts here. What the
+                      car drove before is not logged.
+                    </>
+                  )}
+                  {Z === 0 && !isFirst && (
                     <>
                       <strong>Perfect Match:</strong> Your logbook is 100% aligned with the physical
                       dashboard. A monthly verification record will be timestamped for your records.

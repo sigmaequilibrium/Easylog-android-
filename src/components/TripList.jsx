@@ -18,6 +18,7 @@ import {
   Plus,
   User,
 } from "lucide-react";
+import { isWithinDays } from "../utils/dates";
 
 export const TripList = ({
   trips,
@@ -45,30 +46,11 @@ export const TripList = ({
   }, [trips, vehicles]);
   const v = useMemo(
     () =>
-      trips.filter((S) => {
-        if (filterRego && S.registrationNumber !== filterRego) {
-          return false;
-        }
-        if (!startDate && !endDate) {
-          return true;
-        }
-        const K = new Date(S.start.timestamp);
-        if (startDate) {
-          const ue = new Date(startDate);
-          ue.setHours(0, 0, 0, 0);
-          if (K < ue) {
-            return false;
-          }
-        }
-        if (endDate) {
-          const ue = new Date(endDate);
-          ue.setHours(23, 59, 59, 999);
-          if (K > ue) {
-            return false;
-          }
-        }
-        return true;
-      }),
+      trips.filter(
+        (S) =>
+          (!filterRego || S.registrationNumber === filterRego) &&
+          isWithinDays(S.start.timestamp, startDate, endDate),
+      ),
     [trips, filterRego, startDate, endDate],
   );
   const T = useMemo(() => {

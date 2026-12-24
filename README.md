@@ -24,7 +24,8 @@ starts. This needs Node 20.12 or newer. In Google AI Studio the key is set for y
 as a server-side secret.
 
 `PORT` picks another port. Other devices on your network can open the app too, such
-as your phone. `BIND_ADDRESS=127.0.0.1` keeps it to this computer.
+as your phone. A browser allows GPS, the live camera and the backup folder there only
+over `https`. `BIND_ADDRESS=127.0.0.1` keeps the app to this computer.
 
 ## Tests
 
@@ -51,6 +52,7 @@ src/services/              Bluetooth, geocoding, notifications, calibration,
 src/utils/, src/constants/ Small helpers and localStorage keys
 public/                    Icons and PWA manifest
 capacitor.config.json      For rebuilding the Android app (webDir: dist)
+tests/trip.js              Example trips for the tests
 tests/unit/                Tests of single functions and of the server
 tests/browser/             Tests of the built app in Chromium (app.js: shared steps)
 ```

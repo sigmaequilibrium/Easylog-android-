@@ -75,6 +75,10 @@ import { isPlaceholderAddress, reverseGeocode } from "./services/geocoding";
 import { classifyHomeWorkTrip, isNearPlace, loadHomeWorkConfig } from "./services/homeWork";
 import { getCurrentPosition, haversineDistance } from "./services/location";
 import { notifyCalibrationDue } from "./services/notifications";
+import { buildLogbookCsv } from "./utils/csv";
+import { financialYearStart, localDay } from "./utils/dates";
+import { downloadFile } from "./utils/download";
+import { newId } from "./utils/id";
 
 const DEMO_TRIPS = [
   {
@@ -170,18 +174,19 @@ const DEMO_TRIPS = [
   },
 ];
 
-const getFinancialYearStart = () => {
-  const e = new Date();
-  const t = e.getFullYear();
-  const s = e.getMonth() < 6 ? t - 1 : t;
-  const o = new Date(s, 6, 1);
-  const a = o.getTimezoneOffset() * 60000;
-  const d = new Date(o.getTime() - a).toISOString().split("T")[0];
-  const u = new Date(e.getTime() - a).toISOString().split("T")[0];
-  return {
-    start: d,
-    end: u,
-  };
+// The day where the user is. It moves on when the app stays open over midnight.
+const useToday = () => {
+  const [, setDay] = useState();
+  useEffect(() => {
+    const check = () => setDay(localDay());
+    const timer = setInterval(check, 60000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+  return localDay();
 };
 
 export function App() {
@@ -209,11 +214,15 @@ export function App() {
   const aeRef = useRef(false);
   const [be, setBe] = useState(false);
   const [je, setJe] = useState(null);
-  const nt = getFinancialYearStart();
   const [ze, setZe] = useState("all");
   const [dt, setDt] = useState("");
-  const [Je, setJe_1] = useState(nt.start);
-  const [mt, setMt] = useState(nt.end);
+  const today = useToday();
+  // Null until the user picks a day. Until then the list goes from the start of the financial
+  // year to today.
+  const [pickedStart, setPickedStart] = useState(null);
+  const [pickedEnd, setPickedEnd] = useState(null);
+  const Je = pickedStart ?? financialYearStart(today);
+  const mt = pickedEnd ?? today;
   const [Ge, setGe] = useState(false);
   const unverifiedTrips = useMemo(() => s.filter((D) => D.verificationStatus === "pending"), [s]);
   const overdueVehicles = useMemo(() => getOverdueCalibrations(a, s, 30), [a, s]);
@@ -802,7 +811,7 @@ export function App() {
       onAddVehicle(D.vehicle);
     }
     const Y = {
-      id: crypto.randomUUID(),
+      id: newId(),
       start: {
         value: D.startOdo,
         timestamp: new Date().toISOString(),
@@ -1077,7 +1086,7 @@ export function App() {
       console.warn("Could not get initial GPS location for Bluetooth trip", error);
     }
     const Fe = {
-      id: crypto.randomUUID(),
+      id: newId(),
       start: {
         value: Se,
         timestamp: new Date().toISOString(),
@@ -1289,7 +1298,7 @@ export function App() {
     }));
     const $ = [
       {
-        id: crypto.randomUUID(),
+        id: newId(),
         timestamp: new Date().toISOString(),
         tripCount: D.length,
         sizeBytes: new Blob([JSON.stringify(Y)]).size,
@@ -1403,7 +1412,7 @@ export function App() {
       imageUrl: D.imageUrl,
     };
     const Q = {
-      id: crypto.randomUUID(),
+      id: newId(),
       start: Y,
       status: "active",
       notes: D.notes,
@@ -1439,7 +1448,7 @@ export function App() {
       return;
     }
     const D = {
-      id: crypto.randomUUID(),
+      id: newId(),
       status: "completed",
       start: {
         value: En.lastOdo,
@@ -1518,143 +1527,20 @@ export function App() {
     }
   };
   const onExport = () => {
-    const D = s.filter((ne) => {
-      if (dt && ne.registrationNumber !== dt) {
-        return false;
-      }
-      const st = new Date(ne.start.timestamp);
-      if (Je) {
-        const qe = new Date(Je);
-        qe.setHours(0, 0, 0, 0);
-        if (st < qe) {
-          return false;
-        }
-      }
-      if (mt) {
-        const qe = new Date(mt);
-        qe.setHours(23, 59, 59, 999);
-        if (st > qe) {
-          return false;
-        }
-      }
-      return true;
+    const text = buildLogbookCsv({
+      trips: s,
+      filterType: ze,
+      vehicle: dt,
+      startDate: Je,
+      endDate: mt,
+      distanceUnit: b,
+      language: navigator.language,
     });
-    if (D.length === 0) {
+    if (text === null) {
       alert("No trips match the current date/vehicle filters to export.");
       return;
     }
-    const Y = D.reduce((acc, item) => acc + (item.distance || 0), 0);
-    const Q = D.filter((ne) => (ne.tripType || "work") === "work").reduce(
-      (acc, item) => acc + (item.distance || 0),
-      0,
-    );
-    const $ = Y > 0 ? ((Q / Y) * 100).toFixed(2) : "0.00";
-    const D_length = D.length;
-    const X = b === "km" ? "km" : "mi";
-    const ge = D.filter((ne) => {
-      switch (ze) {
-        case "unverified":
-          return ne.verificationStatus === "pending";
-        case "gps":
-          return ne.trackingMode === "gps" || ne.triggerSource === "bluetooth";
-        default:
-          return ze === "all" || (ne.tripType || "work") === ze;
-      }
-    });
-    const Se = [
-      "Start Date",
-      "Start Time",
-      `Start Odometer (${X})`,
-      "End Date",
-      "End Time",
-      `End Odometer (${X})`,
-      `Distance (${X})`,
-      "Registration",
-      "Type",
-      "Tracking Mode",
-      "Client Name",
-      "Start Location",
-      "End Location",
-      "Status",
-      "Reason/Notes",
-    ];
-    const We = typeof navigator !== "undefined" ? navigator.language : undefined;
-    const Ee = {
-      hour: "2-digit",
-      minute: "2-digit",
-    };
-    const Fe = (ne) => {
-      if (!ne) {
-        return "All";
-      }
-      const [st, qe, He] = ne.split("-").map(Number);
-      return new Date(st, qe - 1, He).toLocaleDateString(We);
-    };
-    const tt = [
-      [
-        '"LOGBOOK SUMMARY"',
-        `"Period: ${Fe(Je)} to ${Fe(mt)}"`,
-        `"Vehicle: ${dt || "All"}"`,
-        `"Total Trips: ${D_length}"`,
-        `"Total ${X === "km" ? "Km" : "Mi"}: ${Y}"`,
-        `"Business ${X === "km" ? "Km" : "Mi"}: ${Q}"`,
-        `"Business Use: ${$}%"`,
-        "",
-      ].join(`
-`),
-      Se.join(","),
-      ...ge.map((ne) => {
-        var jn;
-        var Mn;
-        const st = new Date(ne.start.timestamp);
-        const qe = ne.end ? new Date(ne.end.timestamp) : null;
-        ne.notes && `${ne.notes.replace(/"/g, '""')}`;
-        const He = ne.clientName ? `"${ne.clientName.replace(/"/g, '""')}"` : "";
-        const Zt = ne.registrationNumber ? `"${ne.registrationNumber}"` : "";
-        const gt =
-          (jn = ne.startLocation) != null && jn.address
-            ? `"${ne.startLocation.address.replace(/"/g, '""')}"`
-            : "";
-        const Ae =
-          (Mn = ne.endLocation) != null && Mn.address
-            ? `"${ne.endLocation.address.replace(/"/g, '""')}"`
-            : "";
-        const mn = ne.isCalibration
-          ? "ATO Calibration"
-          : ne.trackingMode === "gps"
-            ? "GPS"
-            : "Camera";
-        const at = `"${ne.isCalibration ? "[CALIBRATION SYNC] " : ""}${ne.notes ? ne.notes.replace(/"/g, '""') : ""}"`;
-        return [
-          `"${st.toLocaleDateString(We)}"`,
-          `"${st.toLocaleTimeString(We, Ee)}"`,
-          ne.start.value,
-          qe ? `"${qe.toLocaleDateString(We)}"` : "",
-          qe ? `"${qe.toLocaleTimeString(We, Ee)}"` : "",
-          ne.end?.value || "",
-          ne.distance || 0,
-          Zt,
-          ne.tripType || "work",
-          `"${mn}"`,
-          He,
-          gt,
-          Ae,
-          `"${ne.status}"`,
-          at,
-        ].join(",");
-      }),
-    ].join(`
-`);
-    const Ne = new Blob([tt], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const _t = document.createElement("a");
-    const Kt = URL.createObjectURL(Ne);
-    _t.setAttribute("href", Kt);
-    _t.setAttribute("download", `easylog_logbook_${new Date().toISOString().split("T")[0]}.csv`);
-    document.body.appendChild(_t);
-    _t.click();
-    document.body.removeChild(_t);
+    downloadFile(`easylog_logbook_${localDay()}.csv`, text, "text/csv;charset=utf-8");
   };
   const onArchiveAndReset = () => {
     const D = {
@@ -1673,7 +1559,7 @@ export function App() {
       const Q = URL.createObjectURL(Y);
       const $ = document.createElement("a");
       $.href = Q;
-      $.download = `easylog-archive-${new Date().toISOString().split("T")[0]}.json`;
+      $.download = `easylog-archive-${localDay()}.json`;
       document.body.appendChild($);
       $.click();
       document.body.removeChild($);
@@ -2132,9 +2018,9 @@ export function App() {
           filterType={ze}
           onFilterTypeChange={setZe}
           startDate={Je}
-          onStartDateChange={setJe_1}
+          onStartDateChange={setPickedStart}
           endDate={mt}
-          onEndDateChange={setMt}
+          onEndDateChange={(day) => setPickedEnd(day === today ? null : day)}
           vehicles={a}
           filterRego={dt}
           onFilterRegoChange={setDt}

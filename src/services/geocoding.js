@@ -49,6 +49,9 @@ export async function searchAddresses(e) {
 
 const reverseGeocodeCache = new Map();
 
+// What stands in for an address when no service answers: "-33.8688°, 151.2093°".
+export const isCoordinates = (address) => /^-?[\d.]+°, -?[\d.]+°$/.test(address.trim());
+
 export function isPlaceholderAddress(e) {
   if (!e || !e.trim()) {
     return true;

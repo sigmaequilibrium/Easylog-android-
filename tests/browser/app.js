@@ -9,13 +9,15 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { now } from "../trip.js";
+
+export { now, runningTrip, trip } from "../trip.js";
 
 export const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const port = Number(process.env.TEST_PORT) || 3210;
 const appUrl = process.env.APP_URL || `http://127.0.0.1:${port}/`;
-
-// The day every test takes place on, in the middle of a financial year.
-export const now = new Date("2026-02-10T10:00:00+11:00");
+// The app as another device in the home network opens it: over http, with fewer browser functions.
+export const homeNetworkUrl = appUrl.replace("127.0.0.1", "easylog.test");
 
 let server;
 let browser;
@@ -40,7 +42,7 @@ before(async () => {
       "--use-fake-device-for-media-stream",
       "--use-fake-ui-for-media-stream",
       "--no-proxy-server",
-      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+      "--host-resolver-rules=MAP easylog.test 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
     ],
   });
 });
@@ -69,7 +71,7 @@ const defaultAnswers = {
  * serviceWorkers  "allow" for the installed app. Its requests are not intercepted, because
  *                 Chromium keeps reinstalling a service worker whose requests are answered here.
  *                 The test has to serve the app itself then.
- * url             where the test serves the app itself
+ * url             another address of the app, or where the test serves it itself
  *
  * The steps get the page, and { context, outside }: outside lists requests to other hosts.
  */
@@ -150,35 +152,13 @@ export const stored = (page, key) =>
     }
   }, key);
 
-// A finished trip as the app stores it. The changes are laid over it.
-export const trip = ({
-  id = "trip-1",
-  hoursAgo = 2,
-  from = 10000,
-  distance = 20,
-  startLocation = { latitude: -33.8688, longitude: 151.2093, address: "1 George St, Sydney" },
-  endLocation = { latitude: -33.815, longitude: 151.0011, address: "2 Church St, Parramatta" },
-  ...changes
-} = {}) => {
-  const started = now.getTime() - hoursAgo * 3600000;
-  return {
-    id,
-    status: "completed",
-    verificationStatus: "verified",
-    start: { value: from, timestamp: new Date(started).toISOString(), location: startLocation },
-    end: {
-      value: from + Math.round(distance),
-      timestamp: new Date(started + 1800000).toISOString(),
-      location: endLocation,
-    },
-    distance,
-    notes: "",
-    clientName: "",
-    tripType: "work",
-    registrationNumber: "CAR-1",
-    trackingMode: "gps",
-    startLocation,
-    endLocation,
-    ...changes,
-  };
+// Types a trip into the trip editor and saves it.
+export const addTrip = async (page, { from, to, notes = "" }) => {
+  await page.getByRole("button", { name: "Add Trip" }).click();
+  const readings = page.locator('div.fixed input[type="number"]');
+  await readings.first().fill(String(from));
+  await readings.last().fill(String(to));
+  await page.getByPlaceholder(/Client Meeting with XYZ/).fill(notes);
+  await page.getByRole("button", { name: /Save Trip/ }).click();
+  await readings.first().waitFor({ state: "detached" });
 };

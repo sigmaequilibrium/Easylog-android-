@@ -14,6 +14,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { formToTrip, tripToForm } from "../services/tripForm";
 import { predictTripTag } from "../services/tripPrediction";
 import { compressTripPhoto } from "../utils/image";
 
@@ -37,8 +38,6 @@ export const TripEditor = ({
   const [R, setR] = useState("");
   const [Z, setZ_1] = useState("work");
   const [U, setU] = useState("");
-  const [S, setS] = useState("");
-  const [ue, setUe] = useState("");
   const [me, setMe] = useState(true);
   const [O, setO] = useState(null);
   const [C, setC] = useState(null);
@@ -51,35 +50,18 @@ export const TripEditor = ({
   const [ze, setZe_1] = useState(null);
   useEffect(() => {
     if (isOpen) {
-      if (initialTrip) {
-        setM(initialTrip.clientName || "");
-        setB(initialTrip.start.value.toString());
-        setG(Je(initialTrip.start.timestamp));
-        setZ(initialTrip.start.imageUrl);
-        setG_1(initialTrip.end?.value.toString() || "");
-        set_(initialTrip.end ? Je(initialTrip.end.timestamp) : Je(new Date().toISOString()));
-        setT(initialTrip.end?.imageUrl);
-        setR(initialTrip.notes || "");
-        setZ_1(initialTrip.tripType || "work");
-        setU(initialTrip.registrationNumber || "");
-        setS(initialTrip.startLocation?.address || initialTrip.start?.location?.address || "");
-        setUe(initialTrip.endLocation?.address || initialTrip.end?.location?.address || "");
-        setMe(initialTrip.verificationStatus !== "pending");
-      } else {
-        setM("");
-        setB("");
-        setG(Je(new Date().toISOString()));
-        setZ(undefined);
-        setG_1("");
-        set_(Je(new Date().toISOString()));
-        setT(undefined);
-        setR("");
-        setZ_1("work");
-        setU(vehicles.length === 1 ? vehicles[0] : "");
-        setS("");
-        setUe("");
-        setMe(true);
-      }
+      const form = tripToForm(initialTrip, vehicles);
+      setM(form.clientName);
+      setB(form.startOdometer);
+      setG(form.startTime);
+      setZ(form.startPhoto);
+      setG_1(form.endOdometer);
+      set_(form.endTime);
+      setT(form.endPhoto);
+      setR(form.notes);
+      setZ_1(form.tripType);
+      setU(form.registrationNumber);
+      setMe(form.isVerified);
       setO(null);
       set_e(false);
       setZe("");
@@ -87,7 +69,7 @@ export const TripEditor = ({
       setC(null);
       setSe(false);
     }
-  }, [isOpen, initialTrip, vehicles]);
+  }, [isOpen, initialTrip]);
   const dt = async () => {
     setTe(true);
     setSe(false);
@@ -127,15 +109,6 @@ export const TripEditor = ({
       setSe(true);
     }
   };
-  const Je = (le) => {
-    try {
-      const Be = new Date(le);
-      const P = Be.getTimezoneOffset() * 60000;
-      return new Date(Be.getTime() - P).toISOString().slice(0, 16);
-    } catch {
-      return "";
-    }
-  };
   const vt = async (le, Be) => {
     const P = le.target.files?.[0];
     if (P) {
@@ -153,72 +126,28 @@ export const TripEditor = ({
     le.target.value = "";
   };
   const mt = () => {
-    setO(null);
-    const le = parseInt(b);
-    const Be = G ? parseInt(G) : undefined;
-    if (isNaN(le)) {
-      setO("Start odometer value is required.");
-      return;
-    }
-    if (Be !== undefined && Be < le) {
-      setO("End odometer cannot be less than start odometer.");
-      return;
-    }
-    const timestamp = g ? new Date(g).toISOString() : new Date().toISOString();
-    const de = _ ? new Date(_).toISOString() : undefined;
-    const startLocation = S.trim()
-      ? {
-          ...(initialTrip?.startLocation ||
-            initialTrip?.start?.location || {
-              latitude: 0,
-              longitude: 0,
-            }),
-          address: S.trim(),
-          timestamp,
-        }
-      : initialTrip?.startLocation;
-    const endLocation = ue.trim()
-      ? {
-          ...(initialTrip?.endLocation ||
-            initialTrip?.end?.location || {
-              latitude: 0,
-              longitude: 0,
-            }),
-          address: ue.trim(),
-          timestamp: de || new Date().toISOString(),
-        }
-      : initialTrip?.endLocation;
-    const ce = {
-      id: initialTrip?.id || crypto.randomUUID(),
-      status: Be ? "completed" : "active",
-      verificationStatus: Be ? (me ? "verified" : "pending") : undefined,
-      start: {
-        value: le,
-        timestamp,
-        imageUrl: z,
-        location: startLocation || initialTrip?.start?.location,
+    const { trip, error } = formToTrip(
+      {
+        clientName: m,
+        startOdometer: b,
+        startTime: g,
+        startPhoto: z,
+        endOdometer: G,
+        endTime: _,
+        endPhoto: T,
+        notes: R,
+        tripType: Z,
+        registrationNumber: U,
+        isVerified: me,
       },
-      end: Be
-        ? {
-            value: Be,
-            timestamp: de || new Date().toISOString(),
-            imageUrl: T,
-            location: endLocation || initialTrip?.end?.location,
-          }
-        : undefined,
-      distance: Be ? Be - le : undefined,
-      clientName: m,
-      notes: R,
-      tripType: Z,
-      registrationNumber: U,
-      trackingMode: initialTrip?.trackingMode,
-      startLocation,
-      endLocation,
-      routeCoordinates: initialTrip?.routeCoordinates,
-      triggerSource: initialTrip?.triggerSource,
-    };
-    onSave(ce);
-    onClose();
+      initialTrip,
+      allTrips.find((known) => known.id === initialTrip?.id),
+    );
+    setO(error || null);
+    if (trip) {
+      onSave(trip);
+      onClose();
+    }
   };
   const Me = () => {
     set_e(true);
