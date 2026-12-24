@@ -2169,7 +2169,7 @@ export function App() {
               v2.0.0
             </button>
           </div>
-          <p className="text-[10px] text-gray-400">EasyLog • 100% on-device private logbook</p>
+          <p className="text-[10px] text-gray-400">EasyLog • Logbook stored on this device</p>
         </footer>
       </main>
       <MissedTripModal

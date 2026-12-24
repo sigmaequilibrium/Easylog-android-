@@ -1,4 +1,7 @@
-import { classifyHomeWorkTrip } from "./homeWork";
+import { classifyHomeWorkTrip } from "./homeWork.js";
+
+// How many recent trips go along with a question to the server. It reads no more than this.
+export const RECENT_TRIPS_SENT = 25;
 
 const PLACE_RULES_KEY = "easylog_place_rules";
 
@@ -112,7 +115,7 @@ export async function predictTripTag(e, t = []) {
         startTime,
         vehicle,
         notes,
-        recentTrips: t.map((R) => ({
+        recentTrips: t.slice(0, RECENT_TRIPS_SENT).map((R) => ({
           startAddress: R.startLocation?.address,
           endAddress: R.endLocation?.address,
           tripType: R.tripType,

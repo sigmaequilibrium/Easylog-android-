@@ -60,6 +60,19 @@ import {
   requestCameraPermission,
   requestLocationPermission,
 } from "../services/permissions";
+import { RECENT_TRIPS_SENT } from "../services/tripPrediction";
+
+// A new version is downloaded and installed first. Resolves when that is over.
+const installFinished = (worker) =>
+  new Promise((resolve) => {
+    const check = () => {
+      if (worker?.state !== "installing") {
+        resolve();
+      }
+    };
+    worker?.addEventListener("statechange", check);
+    check();
+  });
 
 export const SettingsModal = ({
   isOpen,
@@ -364,6 +377,7 @@ export const SettingsModal = ({
         const re = await navigator.serviceWorker.getRegistration();
         if (re) {
           await re.update();
+          await installFinished(re.installing);
           if (re.waiting) {
             setTe("update-available");
           } else {
@@ -389,10 +403,20 @@ export const SettingsModal = ({
       }),
     );
   };
-  const Vs = () => {
-    if (typeof window !== "undefined") {
+  const Vs = async () => {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const newVersion = registration?.waiting;
+    if (!newVersion) {
       window.location.reload();
+      return;
     }
+    // The old version stays in charge until the new one is told to take over.
+    newVersion.addEventListener("statechange", () => {
+      if (newVersion.state === "activated") {
+        window.location.reload();
+      }
+    });
+    newVersion.postMessage({ type: "SKIP_WAITING" });
   };
   const br =
     typeof window !== "undefined" &&
@@ -2110,19 +2134,59 @@ export const SettingsModal = ({
               <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl p-4 space-y-2">
                 <div className="font-bold text-emerald-950 text-xs flex items-center">
                   <Lock size={14} className="mr-1.5 text-emerald-600" />
-                  100% On-Device Privacy Guarantee
+                  What Leaves Your Device
                 </div>
                 <p className="text-[11px] text-emerald-800 leading-relaxed">
-                  Your location coordinates, odometer photos, and logbook entries are processed and
-                  stored exclusively on your device. EasyLog has zero external telemetry, zero
-                  tracking ads, and zero third-party cloud analytics.
+                  Your logbook, photos and settings are stored on this device. Some features send
+                  data to other services:
+                </p>
+                <ul className="list-disc pl-4 space-y-1.5 text-[11px] text-emerald-800 leading-relaxed">
+                  <li>
+                    <strong>Your position</strong>, to look up its street address. The app does this
+                    when a GPS trip starts, while it runs and when it ends. It also does this for
+                    saved trips without an address, and when you set Home or Work to your current
+                    position. The app's server asks OpenStreetMap. If that fails, the app itself
+                    asks BigDataCloud and OpenStreetMap.
+                  </li>
+                  <li>
+                    <strong>Addresses you search for</strong> under Home & Work. They go to
+                    OpenStreetMap.
+                  </li>
+                  <li>
+                    <strong>Odometer photos you scan.</strong> Google Gemini reads the number in
+                    them. The web app sends them through its own server. The Android app sends them
+                    directly.
+                  </li>
+                  <li>
+                    <strong>Trip details</strong>, when the app asks Google Gemini for a trip tag.
+                    It can ask when a GPS trip ends, when you open a route map and when you tap
+                    Predict Tags. The app's server passes on the trip's addresses, distance, time,
+                    car and notes. It adds the addresses, types, client names and notes of up to{" "}
+                    {RECENT_TRIPS_SENT} recent trips.
+                  </li>
+                  <li>
+                    <strong>The map area you view.</strong> The map pictures come from
+                    OpenStreetMap, Esri or CARTO.
+                  </li>
+                  <li>
+                    <strong>Your internet address</strong>, when GPS finds no position. ipapi.co
+                    turns it into a rough location.
+                  </li>
+                  <li>
+                    <strong>A request for the app's lettering</strong>, which comes from Google
+                    Fonts.
+                  </li>
+                </ul>
+                <p className="text-[11px] text-emerald-800 leading-relaxed">
+                  EasyLog has zero external telemetry, zero tracking ads, and zero third-party cloud
+                  analytics.
                 </p>
               </div>
             </div>
           )}
         </div>
         <div className="px-5 py-3 bg-gray-50 border-t border-gray-100 flex justify-between items-center shrink-0">
-          <div className="text-[10px] text-gray-400">EasyLog • Privacy-first logbook</div>
+          <div className="text-[10px] text-gray-400">EasyLog • Logbook stored on this device</div>
           <button
             type="button"
             onClick={onClose}
