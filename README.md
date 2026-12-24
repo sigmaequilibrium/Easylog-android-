@@ -54,7 +54,8 @@ public/                    Icons and PWA manifest
 capacitor.config.json      For rebuilding the Android app (webDir: dist)
 tests/trip.js              Example trips for the tests
 tests/unit/                Tests of single functions and of the server
-tests/browser/             Tests of the app in Chromium (app.js: shared steps)
+tests/browser/             Tests of the app in Chromium (app.js: shared steps, phone.js:
+                           stand-ins for GPS, car Bluetooth and alerts)
 ```
 
 Trips, cars, the unit and the snapshots are stored in the browser. Only

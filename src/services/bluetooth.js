@@ -346,6 +346,26 @@ export function saveBluetoothConfig(e) {
   }
 }
 
+/** The configuration after a car has got another plate. Its devices stay allocated to it. */
+export function renameVehicleInConfig(config, from, to) {
+  const isRenamed = (e) => e.vehicleReg?.toUpperCase() === from;
+  const mappings = config.vehicleMappings || [];
+  if (!isRenamed(config) && !mappings.some(isRenamed)) {
+    return config;
+  }
+  const rename = (e) => (isRenamed(e) ? { ...e, vehicleReg: to } : e);
+  const renamed = mappings.map(rename);
+  // The new plate can be in the list already. Then an entry without a device is one too many.
+  const isNeeded = (e, i) =>
+    e.deviceName ||
+    !renamed.some((other, k) => other.vehicleReg === e.vehicleReg && (other.deviceName || k < i));
+  return { ...rename(config), vehicleMappings: renamed.filter(isNeeded) };
+}
+
+/**
+ * Finds the car of a device by its name or MAC address. Only a device that is allocated to a car
+ * comes with a matchedMapping.
+ */
 export function matchVehicleForDevice(e, t, s) {
   const o = normalizeMacAddress(s);
   const a = (e == null ? undefined : e.trim().toLowerCase()) || "";
@@ -389,7 +409,7 @@ export function matchVehicleForDevice(e, t, s) {
       }
       const u = t.vehicleMappings.find((f) => {
         const m = f.deviceName.trim().toLowerCase();
-        return m.length > 2 && (a.includes(m) || m.includes(a));
+        return Math.min(a.length, m.length) > 2 && (a.includes(m) || m.includes(a));
       });
       if (u) {
         return {

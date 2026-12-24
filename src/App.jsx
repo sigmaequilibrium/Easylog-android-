@@ -61,10 +61,15 @@ import {
   PASSENGER_MODE_KEY,
   loadBluetoothConfig,
   matchVehicleForDevice,
+  renameVehicleInConfig,
   saveBluetoothConfig,
   syncAndroidBridgePreferences,
 } from "./services/bluetooth";
-import { getCalibrationStatus, getOverdueCalibrations } from "./services/calibration";
+import {
+  getCalibrationStatus,
+  getOverdueCalibrations,
+  renameCalibration,
+} from "./services/calibration";
 import {
   playStartTone,
   playStopTone,
@@ -626,6 +631,10 @@ export function App() {
     let X = Y;
     if (Y || Q) {
       const ne = matchVehicleForDevice(Y, te, Q);
+      if (!D && !ne.matchedMapping) {
+        showNotification(`"${Y || Q}" belongs to no car, so no trip was started.`, "error");
+        return;
+      }
       if (ne.vehicleReg && !D) {
         $ = ne.vehicleReg;
       }
@@ -908,7 +917,7 @@ export function App() {
   };
   const onEditVehicle = (D, Y) => {
     const Q = D.toUpperCase();
-    const $ = Y.toUpperCase();
+    const $ = Y.trim().toUpperCase();
     const renamed = (trip) =>
       trip?.registrationNumber?.toUpperCase() === Q ? { ...trip, registrationNumber: $ } : trip;
     changeTrips((log) => ({
@@ -916,6 +925,17 @@ export function App() {
       trips: log.trips.map(renamed),
       activeTrip: renamed(log.activeTrip),
     }));
+    // The Bluetooth device, the calibration and the filter of the list belong to the car too.
+    const config = renameVehicleInConfig(te, Q, $);
+    if (config !== te) {
+      onSaveBluetoothConfig(config);
+    }
+    renameCalibration(Q, $);
+    setDt((vehicle) => (vehicle === Q ? $ : vehicle));
+  };
+  const onSaveBluetoothConfig = (D) => {
+    setTe(D);
+    saveBluetoothConfig(D);
   };
   // A copy of the logbook in the connected folder. Like the snapshots it has no photos.
   const writeFolderCopy = async () => {
@@ -1839,10 +1859,7 @@ export function App() {
           isOpen={C}
           onClose={() => setC(false)}
           config={te}
-          onSaveConfig={(D) => {
-            setTe(D);
-            saveBluetoothConfig(D);
-          }}
+          onSaveConfig={onSaveBluetoothConfig}
           vehicles={a}
           onAddVehicle={onAddVehicle}
           isTripActive={!!e}

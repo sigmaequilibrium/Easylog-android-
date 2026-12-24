@@ -87,25 +87,6 @@ export const BluetoothSetupModal = ({
   const [te, setTe] = useState("");
   const [se, setSe] = useState(null);
   const [ae, setAe] = useState("");
-  useEffect(() => {
-    if (isOpen) {
-      const P = config.vehicleReg || (vehicles.length > 0 ? vehicles[0] : "");
-      setR(P);
-      if (config.vehicleMappings && config.vehicleMappings.length > 0) {
-        setZ_1([...config.vehicleMappings]);
-      } else if (config.vehicleReg) {
-        setZ_1([
-          {
-            vehicleReg: config.vehicleReg,
-            deviceName: config.deviceName || "",
-            deviceMacAddress: config.deviceMacAddress || "",
-            defaultTripType: config.defaultTripType || "work",
-            autoEndTrip: config.autoEndTrip ?? true,
-          },
-        ]);
-      }
-    }
-  }, [isOpen, config, vehicles]);
   const _e = useMemo(
     () =>
       T.map(
@@ -747,10 +728,6 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                               onClick={() => {
                                 onSimulateConnect(P.vehicleReg, P.deviceName, P.deviceMacAddress);
                                 onClose();
-                                showNotification(
-                                  `⚡ Simulated connect for ${P.vehicleReg} (${P.deviceName} • ${P.deviceMacAddress})!`,
-                                  "success",
-                                );
                               }}
                               className="p-1.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition"
                               title={`Test Bluetooth connection for ${P.vehicleReg}`}
@@ -1175,10 +1152,6 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                           je.deviceMacAddress,
                         );
                         onClose();
-                        showNotification(
-                          `🚗 Android OS Event: Connected to ${R} (${je.deviceName || "BT"} • ${je.deviceMacAddress || "MAC"})!`,
-                          "success",
-                        );
                       }}
                       className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center space-x-1 transition ${isTripActive ? "bg-gray-100 text-gray-400 cursor-not-allowed" : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"}`}
                     >
@@ -1191,7 +1164,6 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                       onClick={() => {
                         simulateAndroidBluetoothEvent("disconnected");
                         onClose();
-                        showNotification("🛑 Android OS Event: Disconnected", "success");
                       }}
                       className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center space-x-1 transition ${isTripActive ? "bg-rose-600 hover:bg-rose-700 text-white shadow-xs" : "bg-gray-100 text-gray-400 cursor-not-allowed"}`}
                     >

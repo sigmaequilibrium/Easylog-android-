@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildCalibrationTrip, isFirstReading } from "../../src/services/calibration.js";
+import {
+  buildCalibrationTrip,
+  isFirstReading,
+  renameCalibration,
+} from "../../src/services/calibration.js";
 import { trip } from "../trip.js";
+import { useStorage } from "./storage.js";
 
 const calibrate = (reading, logbookReading, trips, unit = "km") =>
   buildCalibrationTrip(
@@ -69,4 +74,29 @@ test("a lower dashboard logs no distance, and the note has the unit of the user"
   assert.deepEqual([lower.distance, lower.calibrationDrift], [0, -10]);
   assert.match(lower.notes, /adjusted -10 mi vs GPS estimate/);
   assert.match(calibrate(500, 0, [], "mi").notes, /starts at 500 mi\)$/);
+});
+
+test("the calibration of a car moves to its new plate, and the newer one of two stays", () => {
+  const older = JSON.stringify({ lastCalibrationDate: "2026-01-05T00:00:00.000Z" });
+  const newer = JSON.stringify({ lastCalibrationDate: "2026-02-03T00:00:00.000Z" });
+  const rename = (records, from = "CAR-1", to = "NEW-1") => {
+    const items = useStorage(records);
+    renameCalibration(from, to);
+    return Object.fromEntries(items);
+  };
+  assert.deepEqual(rename({ "easylog_calibration_CAR-1": older }), {
+    "easylog_calibration_NEW-1": older,
+  });
+  for (const [from, to] of [
+    [older, newer],
+    [newer, older],
+  ]) {
+    assert.deepEqual(
+      rename({ "easylog_calibration_CAR-1": from, "easylog_calibration_NEW-1": to }),
+      { "easylog_calibration_NEW-1": newer },
+    );
+  }
+  const other = { "easylog_calibration_VAN-2": older };
+  assert.deepEqual(rename(other), other);
+  assert.deepEqual(rename(other, "VAN-2", "VAN-2"), other);
 });

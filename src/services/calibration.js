@@ -98,6 +98,25 @@ function saveCalibrationRecord(
   }
 }
 
+/** Moves the calibration of a car to its new plate. When both have one, the newer one stays. */
+export function renameCalibration(from, to) {
+  const [oldKey, newKey] = [from, to].map((e) => `${CALIBRATION_KEY_PREFIX}${e.toUpperCase()}`);
+  const text = localStorage.getItem(oldKey);
+  if (!text || oldKey === newKey) {
+    return;
+  }
+  const dateOf = (record) => JSON.parse(record)?.lastCalibrationDate ?? "";
+  try {
+    const known = localStorage.getItem(newKey);
+    if (!known || dateOf(text) > dateOf(known)) {
+      localStorage.setItem(newKey, text);
+    }
+    localStorage.removeItem(oldKey);
+  } catch (error) {
+    console.warn("Error moving calibration record", error);
+  }
+}
+
 // Whether this is the first time that the logbook learns the odometer of a car. There is no trip
 // yet, or the trips were only counted up from 0 and are far below the dashboard. What the car drove
 // before is no trip then. A new car that is logged from 0 on is not far below its dashboard.
