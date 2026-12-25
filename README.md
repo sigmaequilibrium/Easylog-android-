@@ -55,6 +55,7 @@ public/                    Icons, PWA manifest and what a tap on an alert does
 capacitor.config.json      For rebuilding the Android app (webDir: dist)
 tests/trip.js              Example trips for the tests
 tests/drive.js             Simulated drives for the tests, with the errors of real GPS
+tests/drives.txt           Drives that EasyLog has to count the same
 tests/unit/                Tests of single functions and of the server
 tests/browser/             Tests of the app in Chromium (app.js: shared steps, phone.js:
                            stand-ins for GPS, car Bluetooth and alerts)
@@ -65,10 +66,15 @@ the browser. Only `src/services/logbook.js` reads and writes them. To change som
 call `logbook.change(...)`: it starts from what is stored at that moment. So two open
 windows, or a late answer from the network, never undo each other's changes.
 
-`src/services/distance.js` counts the distance of a GPS trip, one position after
-another. It leaves out rough positions and the noise of a parked phone. Its tests
-drive at several speeds, with stops, gaps and reloads, and allow an error of 2 percent.
-On winding roads with rough positions they allow 3 percent.
+`src/services/driveDistance.js` counts the distance of a GPS trip, one position after
+another. The speed that the phone reports says how far the car goes, and the places
+check it. Positions that jump, the noise of a parked phone and a walk around the car do
+not count. Its tests drive at several speeds, with stops, gaps and reloads, and allow an
+error of 2 percent, or up to 4 percent on winding roads and with rough positions.
+
+The app EasyLog counts by the same rule. `tests/drives.txt` holds drives that both have
+to count the same. So bring a change of the rule to the other repository, too.
+
 What a trip does when it stops, goes on or gets saved is in `src/services/liveTrip.js`.
 
 Stack: React 18.3, Vite 6, Tailwind CSS 3.4, Leaflet 1.9.4, lucide-react 0.555.

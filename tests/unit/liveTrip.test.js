@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
+import { addFix } from "../../src/services/distance.js";
 import {
   completedTrip,
   isFalseStart,
@@ -11,7 +12,7 @@ import {
   withLatePlace,
   withoutLiveFields,
 } from "../../src/services/liveTrip.js";
-import { placeAt } from "../drive.js";
+import { drive, placeAt, positions } from "../drive.js";
 import { now, runningTrip } from "../trip.js";
 import { useStorage } from "./storage.js";
 
@@ -49,11 +50,22 @@ test("a stopped trip is saved with the time and the place of its end", () => {
 });
 
 test("the last metres up to the end of the drive count, in the unit of the logbook", () => {
-  const trip = running({ distance: 1.98, lastFix: fixAt(1980, -3) });
-  const distanceTo = (metres, unit) => stopTrip(trip, fixAt(metres), unit, { time }).stop.distance;
-  assert.deepEqual([distanceTo(2055, "km"), distanceTo(2055, "mi")], [2.1, 2]);
-  assert.equal(distanceTo(1980, "km"), 2);
-  assert.equal(trip.distance, 1.98);
+  const fixes = positions(drive([{ metres: 2060, kmh: 60 }]), { from: time - 200000 });
+  const atStart = running({ distance: 0, startLocation: { ...placeAt(0, 0), accuracy: 5 } });
+  const endIn = (unit) => {
+    // The last position comes 8 seconds after the one before it.
+    const trip = fixes.slice(0, -8).reduce((before, fix) => addFix(before, fix, unit), atStart);
+    const { stop, ...stopped } = stopTrip(trip, fixes.at(-1), unit, { time });
+    assert.deepEqual(stopped, trip);
+    return [Math.round(trip.distance * 10) / 10, stop.distance];
+  };
+  assert.deepEqual(
+    [endIn("km"), endIn("mi")],
+    [
+      [2, 2.1],
+      [1.2, 1.3],
+    ],
+  );
 });
 
 test("a trip can only stop once, and goes on where it was", () => {
@@ -62,8 +74,9 @@ test("a trip can only stop once, and goes on where it was", () => {
   assert.deepEqual(resumeTrip(stopped), running());
 });
 
-test("without a position the last counted place is the end, and without one there is none", () => {
-  const { stop } = stopTrip(running({ lastFix: fixAt(700, -600) }), null, "km", { time });
+test("without a position the last known place is the end, and without one there is none", () => {
+  const trip = addFix(running(), fixAt(700, -600), "km");
+  const { stop } = stopTrip(trip, null, "km", { time });
   assert.equal(stop.location.latitude, placeAt(700, 0).latitude);
   assert.equal(stop.location.timestamp, new Date(time - 600000).toISOString());
   const { endLocation, end } = completedTrip(stopTrip(running(), null, "km", { time }));
@@ -129,7 +142,7 @@ test("only a trip that the car has started at home becomes private at once", () 
 
 test("what the driver enters goes to the trip that the car has started", () => {
   const car = {
-    ...running({ distance: 0.4, triggerSource: "bluetooth", lastFix: fixAt(400) }),
+    ...addFix(running({ distance: 0.4, triggerSource: "bluetooth" }), fixAt(400), "km"),
     startLocation: { ...placeAt(0, 0), accuracy: 5, address: "5 Test Street" },
   };
   const entered = {
@@ -140,8 +153,8 @@ test("what the driver enters goes to the trip that the car has started", () => {
   };
   const trip = takeOverCarTrip(car, entered);
   assert.deepEqual(
-    [trip.id, trip.distance, trip.lastFix, trip.triggerSource, trip.start.timestamp],
-    [car.id, 0.4, car.lastFix, "bluetooth", car.start.timestamp],
+    [trip.id, trip.distance, trip.drive, trip.triggerSource, trip.start.timestamp],
+    [car.id, 0.4, car.drive, "bluetooth", car.start.timestamp],
   );
   assert.deepEqual(
     [trip.start.value, trip.clientName, trip.tripTypeChosen],
@@ -155,14 +168,11 @@ test("what the driver enters goes to the trip that the car has started", () => {
 
 test("nothing that only a running trip has gets into the logbook", () => {
   const placeholder = { latitude: 0, longitude: 0, address: "Acquiring GPS location..." };
-  const trip = running({
-    lastFix: fixAt(0),
-    driven: { bySpeed: 14, byPlaces: 14, last: fixAt(14) },
-    tripTypeChosen: true,
-    startLocation: placeholder,
-  });
+  const begun = running({ tripTypeChosen: true, startLocation: placeholder });
+  const trip = addFix(begun, fixAt(0), "km");
+  assert.ok(trip.drive);
   const saved = withoutLiveFields(completedTrip(stopTrip(trip, null, "km", { time })));
-  const live = ["lastFix", "driven", "stop", "tripTypeChosen"];
+  const live = ["drive", "stop", "tripTypeChosen"];
   const names = Object.keys(saved).filter((name) => live.includes(name));
   assert.deepEqual(names, []);
   assert.equal(saved.startLocation, undefined, "the placeholder is saved as an address");

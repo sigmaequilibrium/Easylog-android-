@@ -7,6 +7,7 @@ import {
   readSettings,
   restoreBackup,
 } from "../../src/services/backupFile.js";
+import { addFix } from "../../src/services/distance.js";
 import { lastReadingOf } from "../../src/services/readings.js";
 import { SAMPLE_TRIPS } from "../../src/services/sampleTrips.js";
 import { runningTrip, trip } from "../trip.js";
@@ -90,7 +91,7 @@ test("a file holds everything that is needed to go on", () => {
 
 test("a drive that was recorded when the backup was made ends where it was then", () => {
   const timestamp = "2026-02-10T08:30:00.000Z";
-  const lastFix = { latitude: -33.8, longitude: 151.1, accuracy: 5, time: Date.parse(timestamp) };
+  const fix = { latitude: -33.8, longitude: 151.1, accuracy: 5, time: Date.parse(timestamp) };
   const stopOf = (activeTrip, unit = "km") => {
     const backup = throughFile({ ...createBackup(log({ activeTrip, unit })), timestamp });
     const restored = restoreBackup(log(), backup);
@@ -99,11 +100,11 @@ test("a drive that was recorded when the backup was made ends where it was then"
     assert.equal(restored.unit, unit);
     return stop;
   };
-  const { location, ...stop } = stopOf({ ...running, distance: 3.04, lastFix });
+  const { location, ...stop } = stopOf(addFix({ ...running, distance: 3.04 }, fix, "km"));
   assert.deepEqual(stop, { timestamp, distance: 3, byCar: false });
   assert.deepEqual([location.latitude, location.timestamp], [-33.8, timestamp]);
-  const anHourAgo = { ...lastFix, time: lastFix.time - 3600000 };
-  assert.equal(stopOf({ ...running, lastFix: anHourAgo }).timestamp, "2026-02-10T07:30:00.000Z");
+  const anHourAgo = addFix(running, { ...fix, time: fix.time - 3600000 }, "km");
+  assert.equal(stopOf(anHourAgo).timestamp, "2026-02-10T07:30:00.000Z");
   assert.equal(stopOf(running, "mi").timestamp, timestamp, "never had a position");
 });
 

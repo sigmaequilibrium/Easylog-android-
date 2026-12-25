@@ -10,6 +10,7 @@ import {
   VEHICLES_KEY,
 } from "../constants/storageKeys.js";
 import { convertReadings, convertTrip } from "../utils/units.js";
+import { lastFixOf } from "./distance.js";
 import { stopTrip } from "./liveTrip.js";
 import { lastReadings, tidyReadings } from "./readings.js";
 import { SAMPLE_VEHICLES } from "./sampleTrips.js";
@@ -86,8 +87,7 @@ export const readBackup = (content) => {
 // does not belong to it. So it stops where it was, and the driver can save it or drive on.
 const stopThen = ({ activeTrip, timestamp }, unit) => {
   if (activeTrip?.trackingMode !== "gps") return activeTrip;
-  const { lastFix, start } = activeTrip;
-  const time = lastFix?.time ?? Date.parse(timestamp ?? start.timestamp);
+  const time = lastFixOf(activeTrip)?.time ?? Date.parse(timestamp ?? activeTrip.start.timestamp);
   return stopTrip(activeTrip, null, unit, { time });
 };
 

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { addFix } from "../../src/services/distance.js";
 import { addTrip, openApp, runningTrip, stored, trip } from "./app.js";
 import { connectCar, phone, twoCars } from "./phone.js";
 
@@ -13,7 +14,7 @@ const lastFix = { latitude: -33.8688, longitude: 151.2093, accuracy: 5, time: 17
 const logbook = {
   easylog_vehicles: ["CAR-1"],
   easylog_trips: [withPhoto, trip({ id: "b", hoursAgo: 5 })],
-  easylog_active_trip: runningTrip({ distance: 14.6, lastFix }),
+  easylog_active_trip: addFix(runningTrip({ distance: 14.6 }), lastFix, "km"),
 };
 // The running trip of a file ends where it was when the file was made.
 const { time, ...place } = lastFix;

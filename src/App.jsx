@@ -383,7 +383,7 @@ export function App() {
   };
   // Takes in a position of the phone. It shows where the car is, and gives the running trip its
   // distance and, if that is missing, its start point.
-  const takePosition = (id, { coords }) => {
+  const takePosition = (id, { coords, timestamp }) => {
     const { activeTrip: before, unit } = logbook.getState();
     if (before?.id !== id) {
       return;
@@ -392,7 +392,8 @@ export function App() {
     setGpsAccuracy(accuracy);
     const kmh = speed > 0 ? speed * 3.6 : 0;
     setCurrentSpeed(unit === "mi" ? kmh * 0.621371 : kmh);
-    const fix = { latitude, longitude, accuracy, speed, time: Date.now() };
+    // A phone that wakes up can report an old position first
+    const fix = { latitude, longitude, accuracy, speed, time: timestamp || Date.now() };
     if (!isExactPlace(fix)) {
       return;
     }

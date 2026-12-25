@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addFix, isExactPlace, lastStretch } from "../../src/services/distance.js";
+import { addFix, distanceAt, isExactPlace, lastFixOf } from "../../src/services/distance.js";
 import { drive, placeAt, positions, repeat } from "../drive.js";
+import { convertTrip } from "../../src/utils/units.js";
 import { now, runningTrip } from "../trip.js";
 
 const from = now.getTime();
@@ -116,27 +117,66 @@ test("a drive of only one kilometre is right within 2 percent when it has ended"
     for (const [noise, options] of Object.entries(NOISES)) {
       for (const seed of [1, 2, 3]) {
         const fixes = positions(seconds, { ...options, from, seed });
-        const trip = record(fixes);
-        const distance = trip.distance + lastStretch(trip, fixes.at(-1), "km");
+        const distance = distanceAt(record(fixes), fixes.at(-1), "km");
         assertRecorded({ distance }, seconds, `${name}, ${noise}, seed ${seed}`);
       }
     }
   }
 });
 
-test("only a way that noise cannot explain is added at the end", () => {
-  const fixAt = (metres, accuracy) => ({ ...placeAt(metres, 0), accuracy, time: from });
-  const trip = { ...newTrip(), distance: 3, lastFix: fixAt(3000, 5) };
-  const added = (end, unit = "km") => lastStretch(trip, end, unit);
-  assert.ok(Math.abs(added(fixAt(3030, 5)) - 0.03) < 0.0001);
-  assert.ok(Math.abs(added(fixAt(3030, 5), "mi") - 0.01864) < 0.0001);
-  for (const end of [fixAt(3030, 40), fixAt(3004, 5), fixAt(3000, 5), undefined]) {
-    assert.equal(added(end), 0);
+test("the way to the last position counts when the phone has slept until the end", () => {
+  const seconds = drive([{ metres: 5000, kmh: 80 }]);
+  const fixes = positions(seconds, { from });
+  const end = fixes.at(-1);
+  for (const unit of ["km", "mi"]) {
+    const asleep = record(fixes.slice(0, 60), newTrip(), unit);
+    const before = asleep.distance;
+    const distance = distanceAt(asleep, end, unit) * (unit === "mi" ? 1.609344 : 1);
+    assertRecorded({ distance }, seconds, unit);
+    // The app may have taken it in already. One position alone can be wrong, so it waits.
+    const awake = addFix(asleep, end, unit);
+    assert.equal(awake.distance, before);
+    assert.equal(distanceAt(awake, end, unit), distanceAt(asleep, end, unit));
+    assert.equal(distanceAt(awake, undefined, unit), distanceAt(asleep, end, unit));
   }
-  const driven = { bySpeed: 70, byPlaces: 72 };
-  assert.equal(lastStretch({ ...trip, driven }, fixAt(3030, 5), "km"), 0.07, "around a corner");
-  assert.equal(lastStretch({ ...trip, distance: 0 }, fixAt(3030, 5), "km"), 0, "never moved");
-  assert.equal(lastStretch({ ...trip, lastFix: undefined }, fixAt(3030, 5), "km"), 0);
+});
+
+test("a last position that jumps away adds nothing", () => {
+  const fixes = positions(drive([{ metres: 1000, kmh: 50 }, { wait: 5 }]), { from });
+  const trip = record(fixes);
+  const { time } = fixes.at(-1);
+  const away = { ...placeAt(4000, 900), accuracy: 5, speed: 0, time: time + 1000 };
+  assert.equal(distanceAt(trip, away, "km"), distanceAt(trip, undefined, "km"));
+  assert.equal(distanceAt(trip, { ...away, accuracy: 900 }, "km"), trip.distance);
+  assert.equal(distanceAt(newTrip(), undefined, "km"), 0, "never had a position");
+});
+
+test("the last position of a trip is where the car was last", () => {
+  assert.equal(lastFixOf(newTrip()), undefined);
+  const fixes = positions(drive([{ metres: 300, kmh: 40 }]), { from });
+  const { latitude, longitude, time } = lastFixOf(record(fixes));
+  const { latitude: lastLatitude, longitude: lastLongitude, time: lastTime } = fixes.at(-1);
+  assert.deepEqual([latitude, longitude, time], [lastLatitude, lastLongitude, lastTime]);
+});
+
+test("closing the app after every position changes nothing", () => {
+  const seconds = drive(DRIVES["city, highway and back streets"]);
+  for (const speed of [undefined, () => null]) {
+    const fixes = positions(seconds, { ...NOISES["a good receiver"], from, speed });
+    const reopened = fixes.reduce(
+      (trip, fix) => JSON.parse(JSON.stringify(addFix(trip, fix, "km"))),
+      newTrip(),
+    );
+    assert.deepEqual(reopened, JSON.parse(JSON.stringify(record(fixes))));
+  }
+});
+
+test("switching the unit on the way changes nothing", () => {
+  const seconds = drive(DRIVES["80 km/h"]);
+  const fixes = positions(seconds, { from });
+  const half = record(fixes.slice(0, 120));
+  const { distance } = record(fixes.slice(120), convertTrip(half, "km", "mi"), "mi");
+  assertRecorded({ distance: distance * 1.609344 }, seconds, "km, then miles");
 });
 
 test("a phone that does not know its speed records the same distance", () => {

@@ -1,5 +1,6 @@
 // Stand-ins for the parts of a phone that a live trip needs. The test decides where the phone is,
 // when the app is hidden and when the beacon in the car goes off.
+import { addFix } from "../../src/services/distance.js";
 import { runningTrip } from "./app.js";
 
 /** Runs in the page before the app does, as `init` of openApp. */
@@ -110,8 +111,8 @@ export const twoCars = {
   },
 };
 
-/** A trip that is under way since half an hour, with the place where it was counted last. */
+/** A trip that is under way since half an hour, and where the car was then. */
 export const tripUnderWay = (place, { distance = 12.3, ...changes } = {}) => {
   const trip = runningTrip({ hoursAgo: 0.5, from: 50010, distance, ...changes });
-  return { ...trip, lastFix: { ...place, accuracy: 5, time: Date.parse(trip.start.timestamp) } };
+  return addFix(trip, { ...place, accuracy: 5, time: Date.parse(trip.start.timestamp) }, "km");
 };

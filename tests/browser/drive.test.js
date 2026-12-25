@@ -47,7 +47,7 @@ test("a drive is right within 2 percent, whatever happens to the app on the way"
     assert.ok(Math.abs(saved.distance / driven - 1) < 0.02 + 0.05 / driven, `${saved.distance}`);
     assert.deepEqual([saved.start.value, saved.end.value], [50010, 50012]);
     assert.deepEqual(
-      ["lastFix", "driven", "stop", "tripTypeChosen"].filter((name) => name in saved),
+      ["drive", "stop", "tripTypeChosen"].filter((name) => name in saved),
       [],
     );
   });

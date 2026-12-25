@@ -1,4 +1,6 @@
 // Simulated drives: where a car is every second, and what a phone in it reports.
+import { readFileSync } from "node:fs";
+
 const TICKS = 20; // per second
 const ACCELERATION = 1.5; // metres per second, every second
 const BRAKING = 2;
@@ -8,10 +10,9 @@ const METRES_PER_DEGREE = (6371000 * Math.PI) / 180;
 const START = { latitude: -33.8688, longitude: 151.2093 };
 
 /** The coordinates of a point, in metres north and east of the start of every drive. */
-export const placeAt = (north, east) => ({
-  latitude: START.latitude + north / METRES_PER_DEGREE,
-  longitude:
-    START.longitude + east / METRES_PER_DEGREE / Math.cos((START.latitude * Math.PI) / 180),
+export const placeAt = (north, east, { latitude, longitude } = START) => ({
+  latitude: latitude + north / METRES_PER_DEGREE,
+  longitude: longitude + east / METRES_PER_DEGREE / Math.cos((latitude * Math.PI) / 180),
 });
 
 /**
@@ -93,4 +94,26 @@ export const positions = (
       time: from + second * 1000,
     };
   });
+};
+
+/**
+ * The drives of drives.txt, which explains itself: { name, really, counted, reports } in metres. A
+ * report is a position of the phone or "restart".
+ */
+export const sharedDrives = () => {
+  const start = { latitude: -33.8, longitude: 151 };
+  const from = Date.parse("2026-12-24T10:00:00+11:00");
+  const drives = [];
+  for (const line of readFileSync(new URL("./drives.txt", import.meta.url), "utf8").split("\n")) {
+    const [, name, really, counted] =
+      /^drive (.+) \| really (\d+) \| counted ([\d.]+)$/.exec(line) ?? [];
+    if (name) drives.push({ name, really: +really, counted: +counted, reports: [] });
+    else if (line === "restart") drives.at(-1).reports.push(line);
+    else if (line && !line.startsWith("#")) {
+      const [second, east, north, accuracy, speed] = line.split(" ").map(Number);
+      const place = placeAt(north, east, start);
+      drives.at(-1).reports.push({ ...place, accuracy, speed, time: from + second * 1000 });
+    }
+  }
+  return drives;
 };
