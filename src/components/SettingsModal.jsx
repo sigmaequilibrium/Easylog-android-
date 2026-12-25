@@ -1677,8 +1677,8 @@ export const SettingsModal = ({
                   <div className="flex items-center justify-between">
                     <p className="text-[11px] text-red-700 leading-snug pr-3">
                       Export a safe backup file with all trips and settings, then clear the trips,
-                      the running trip and the snapshots from this browser. Your cars and settings
-                      stay.
+                      the running trip and the snapshots from this browser. Your cars, their last
+                      odometer readings and your settings stay.
                     </p>
                     <button
                       type="button"

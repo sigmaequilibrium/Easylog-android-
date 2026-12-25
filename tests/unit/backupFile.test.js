@@ -7,6 +7,7 @@ import {
   readSettings,
   restoreBackup,
 } from "../../src/services/backupFile.js";
+import { lastReadingOf } from "../../src/services/readings.js";
 import { SAMPLE_TRIPS } from "../../src/services/sampleTrips.js";
 import { runningTrip, trip } from "../trip.js";
 import { createStorage } from "./storage.js";
@@ -14,7 +15,14 @@ import { createStorage } from "./storage.js";
 const ids = (trips) => trips.map(({ id }) => id);
 const withPhoto = (made, photo) => ({ ...made, end: { ...made.end, imageUrl: photo } });
 const running = runningTrip({ distance: 14.6 });
-const log = (parts) => ({ trips: [], activeTrip: null, vehicles: [], unit: "km", ...parts });
+const log = (parts) => ({
+  trips: [],
+  activeTrip: null,
+  vehicles: [],
+  readings: {},
+  unit: "km",
+  ...parts,
+});
 const throughFile = (backup) => readBackup(JSON.parse(JSON.stringify(backup)));
 
 test("only a file with trips is a backup", () => {
@@ -69,14 +77,53 @@ test("older files are read too", () => {
 test("a file holds everything that is needed to go on", () => {
   const now = log({
     trips: [withPhoto(trip({ id: "a" }), "photo")],
-    activeTrip: running,
+    activeTrip: { ...running, trackingMode: "camera" },
     vehicles: ["ABC-123", "CAR-1"],
+    readings: { "ABC-123": { value: 800, timestamp: "2026-01-05T00:00:00Z", isCounted: true } },
     unit: "mi",
   });
   const backup = throughFile(createBackup(now, { easylog_tracking_mode: "camera" }));
   const restored = restoreBackup(log(), backup);
   assert.deepEqual(JSON.parse(JSON.stringify(restored)), JSON.parse(JSON.stringify(now)));
   assert.deepEqual(backup.settings, { easylog_tracking_mode: "camera" });
+});
+
+test("a drive that was recorded when the backup was made ends where it was then", () => {
+  const timestamp = "2026-02-10T08:30:00.000Z";
+  const lastFix = { latitude: -33.8, longitude: 151.1, accuracy: 5, time: Date.parse(timestamp) };
+  const stopOf = (activeTrip, unit = "km") => {
+    const backup = throughFile({ ...createBackup(log({ activeTrip, unit })), timestamp });
+    const restored = restoreBackup(log(), backup);
+    const { stop, ...trip } = restored.activeTrip;
+    assert.deepEqual(trip, JSON.parse(JSON.stringify(activeTrip)));
+    assert.equal(restored.unit, unit);
+    return stop;
+  };
+  const { location, ...stop } = stopOf({ ...running, distance: 3.04, lastFix });
+  assert.deepEqual(stop, { timestamp, distance: 3, byCar: false });
+  assert.deepEqual([location.latitude, location.timestamp], [-33.8, timestamp]);
+  const anHourAgo = { ...lastFix, time: lastFix.time - 3600000 };
+  assert.equal(stopOf({ ...running, lastFix: anHourAgo }).timestamp, "2026-02-10T07:30:00.000Z");
+  assert.equal(stopOf(running, "mi").timestamp, timestamp, "never had a position");
+});
+
+test("a trip that has ended since the backup was made keeps its end", () => {
+  const finished = trip({ id: "running", distance: 40 });
+  const now = log({ trips: [finished, trip({ id: "b" })] });
+  const backup = throughFile(
+    createBackup(log({ trips: [trip({ id: "a" })], activeTrip: running })),
+  );
+  const { trips, activeTrip } = restoreBackup(now, backup);
+  assert.deepEqual([ids(trips), trips[0], activeTrip], [["running", "a"], finished, null]);
+  assert.ok(
+    describeRestore(now, backup).includes(
+      "A trip that was still running in the backup has ended since then. It stays as it is now.",
+    ),
+  );
+  const next = { ...running, id: "next" };
+  const later = restoreBackup({ ...now, activeTrip: next }, { ...backup, unit: "mi" });
+  assert.deepEqual([ids(later.trips), later.activeTrip.id], [["running", "a"], "next"]);
+  assert.equal(later.trips[0].distance, 24.85, "converted");
 });
 
 test("the settings in a file are all but the secret key, and only those come back", () => {
@@ -138,6 +185,19 @@ test("the running trip in a file is used only when none is running now", () => {
   const backup = readBackup({ history: [trip()], activeTrip: { ...running, id: "from the file" } });
   assert.equal(restoreBackup(log(), backup).activeTrip.id, "from the file");
   assert.equal(restoreBackup(log({ activeTrip: running }), backup).activeTrip.id, "running");
+  const linesAbout = (now, file) =>
+    describeRestore(now, file).filter((line) => line.includes("running"));
+  assert.deepEqual(linesAbout(log(), backup), [
+    "The backup also has a running trip. It ends where it was then, and you can review it.",
+  ]);
+  assert.deepEqual(linesAbout(log({ activeTrip: running }), backup), [
+    "The running trip goes on.",
+    "The running trip in the backup is left out.",
+  ]);
+  const same = { ...backup, activeTrip: running };
+  assert.deepEqual(linesAbout(log({ activeTrip: running }), same), ["The running trip goes on."]);
+  const camera = { ...backup, activeTrip: { ...running, trackingMode: "camera" } };
+  assert.deepEqual(linesAbout(log(), camera), ["The backup also has a running trip. It goes on."]);
 });
 
 test("a backup in the other unit brings its unit along", () => {
@@ -148,6 +208,25 @@ test("a backup in the other unit brings its unit along", () => {
   assert.equal(unit, "mi");
   assert.deepEqual([trips[0].start.value, trips[0].distance], [100, 10], "not converted");
   assert.deepEqual([activeTrip.start.value, activeTrip.distance], [6213.71, 9.07], "converted");
+});
+
+test("a car whose trips are not in the backup keeps its last reading", () => {
+  const now = log({
+    trips: [
+      trip({ id: "a", from: 45200, distance: 100 }),
+      trip({ id: "b", from: 800, distance: 20, registrationNumber: "NEW-9" }),
+    ],
+    readings: { "OLD-1": { value: 100, timestamp: "2026-01-05T00:00:00.000Z", isCounted: false } },
+  });
+  const earlier = { trips: [trip({ from: 27000 })], unit: "mi" };
+  const kept = { "CAR-3": { value: 9, timestamp: "2026-01-05T00:00:00.000Z", isCounted: false } };
+  const restored = restoreBackup(
+    now,
+    throughFile(createBackup(log({ ...earlier, readings: kept }))),
+  );
+  const valueOf = (plate) => lastReadingOf(restored, plate)?.value;
+  assert.equal(valueOf("CAR-1"), 27020, "the trips in the backup count");
+  assert.deepEqual(["NEW-9", "OLD-1", "CAR-3"].map(valueOf), [509.52, 62.14, 9], "in miles");
 });
 
 test("an archive without trips keeps the current ones and brings the settings", () => {

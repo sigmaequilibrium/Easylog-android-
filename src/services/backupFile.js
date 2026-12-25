@@ -4,11 +4,14 @@ import {
   BACKUPS_KEY,
   GEMINI_KEY,
   OWN_DATA_KEY,
+  READINGS_KEY,
   TRIPS_KEY,
   UNIT_KEY,
   VEHICLES_KEY,
 } from "../constants/storageKeys.js";
-import { convertTrip } from "../utils/units.js";
+import { convertReadings, convertTrip } from "../utils/units.js";
+import { stopTrip } from "./liveTrip.js";
+import { lastReadings, tidyReadings } from "./readings.js";
 import { SAMPLE_VEHICLES } from "./sampleTrips.js";
 import { isObject, photosOf, readTrip, tidyTrips, withPhotosFrom } from "./trips.js";
 
@@ -17,6 +20,7 @@ const NOT_A_SETTING = [
   TRIPS_KEY,
   ACTIVE_TRIP_KEY,
   VEHICLES_KEY,
+  READINGS_KEY,
   BACKUPS_KEY,
   UNIT_KEY,
   OWN_DATA_KEY,
@@ -39,12 +43,12 @@ export const readSettings = (storage) =>
   );
 
 // Files without a version are from before the unit was checked and may hold the sample cars.
-export const createBackup = ({ trips, activeTrip, vehicles, unit }, settings) => ({
+export const createBackup = ({ trips, activeTrip, vehicles, readings, unit }, settings) => ({
   version: 2,
   timestamp: new Date().toISOString(),
   history: trips,
   activeTrip,
-  settings: { vehicles, distanceUnit: unit, ...(settings && { stored: settings }) },
+  settings: { vehicles, readings, distanceUnit: unit, ...(settings && { stored: settings }) },
 });
 
 /**
@@ -72,33 +76,65 @@ export const readBackup = (content) => {
         plate.trim() !== "" &&
         (file.version >= 2 || !SAMPLE_VEHICLES.includes(plate)),
     ),
+    readings: tidyReadings(settings?.readings),
     unit: ["km", "mi"].includes(settings?.distanceUnit) ? settings.distanceUnit : null,
     settings: stored.length > 0 ? Object.fromEntries(stored) : null,
   };
 };
 
+// A drive that was recorded when the backup was made is over by now, and what has been driven since
+// does not belong to it. So it stops where it was, and the driver can save it or drive on.
+const stopThen = ({ activeTrip, timestamp }, unit) => {
+  if (activeTrip?.trackingMode !== "gps") return activeTrip;
+  const { lastFix, start } = activeTrip;
+  const time = lastFix?.time ?? Date.parse(timestamp ?? start.timestamp);
+  return stopTrip(activeTrip, null, unit, { time });
+};
+
+// The trip that was running when the backup was made, as it has ended since then.
+const finishedSince = (log, { activeTrip }) =>
+  log.trips.find(({ id, end }) => id === activeTrip?.id && end);
+
 /**
  * The parts of the logbook that change when a checked backup is restored. Its trips replace the
  * current ones and bring their unit along. What the backup does not have stays: photos, the
- * running trip, cars, and every trip when it holds none.
+ * running trip, the end of a trip that was running then, cars and their last odometer readings,
+ * and every trip when it holds none.
  */
 export const restoreBackup = (log, backup) => {
   const unit = backup.unit ?? log.unit;
+  const convert = (trip) => convertTrip(trip, log.unit, unit);
   const mine = new Map([...log.trips, log.activeTrip].map((trip) => [trip?.id, trip]));
+  const finished = finishedSince(log, backup);
+  const restored = backup.trips.map((trip) => withPhotosFrom(trip, mine.get(trip.id)));
+  if (finished) restored.unshift(convert(finished));
+  let activeTrip = finished ? null : stopThen(backup, unit);
+  if (log.activeTrip) activeTrip = convert(log.activeTrip);
   return {
     unit,
-    trips:
-      backup.trips.length > 0
-        ? backup.trips.map((trip) => withPhotosFrom(trip, mine.get(trip.id)))
-        : log.trips.map((trip) => convertTrip(trip, log.unit, unit)),
-    activeTrip: log.activeTrip ? convertTrip(log.activeTrip, log.unit, unit) : backup.activeTrip,
+    trips: backup.trips.length > 0 ? restored : log.trips.map(convert),
+    activeTrip,
     vehicles: [...new Set([...log.vehicles, ...backup.vehicles])].sort(),
+    readings: { ...backup.readings, ...convertReadings(lastReadings(log), log.unit, unit) },
   };
 };
 
 const countOf = (trips) => {
   if (trips.length === 0) return "no trips";
   return trips.length === 1 ? "1 trip" : `${trips.length} trips`;
+};
+
+// What becomes of the trip that was running when the backup was made.
+const describeRunningTrip = (log, backup) => {
+  const { activeTrip } = backup;
+  if (!activeTrip || activeTrip.id === log.activeTrip?.id) return null;
+  if (finishedSince(log, backup)) {
+    return "A trip that was still running in the backup has ended since then. It stays as it is now.";
+  }
+  if (log.activeTrip) return "The running trip in the backup is left out.";
+  return activeTrip.trackingMode === "gps"
+    ? "The backup also has a running trip. It ends where it was then, and you can review it."
+    : "The backup also has a running trip. It goes on.";
 };
 
 // What the user has to know before the backup is restored, one sentence or two per line.
@@ -120,7 +156,7 @@ export const describeRestore = (log, backup) => {
       `Not in the backup: ${countOf(withLostPhotos)} with photos. These photos will be lost.`,
     backup.trips.length === 0 && log.trips.length > 0 && "Your current trips stay.",
     log.activeTrip && "The running trip goes on.",
-    !log.activeTrip && backup.activeTrip && "The backup also has a running trip.",
+    describeRunningTrip(log, backup),
     !backup.unit &&
       `The file does not say its unit. Its numbers will count as ${nameOf(log.unit)}.`,
     backup.unit &&

@@ -7,6 +7,15 @@ const convert = (value, from, to) => {
   return Math.round(converted * 100) / 100;
 };
 
+/** Odometer readings by plate in the other unit, "km" or "mi". */
+export const convertReadings = (readings, from, to) =>
+  Object.fromEntries(
+    Object.entries(readings).map(([plate, reading]) => [
+      plate,
+      { ...reading, value: convert(reading.value, from, to) },
+    ]),
+  );
+
 // The trip with its distance and odometer readings in the other unit, "km" or "mi".
 export const convertTrip = (trip, from, to) => {
   if (!trip || from === to) return trip;

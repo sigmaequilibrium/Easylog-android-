@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { addTrip, openApp, runningTrip, stored, trip } from "./app.js";
+import { connectCar, phone, twoCars } from "./phone.js";
 
 const photo = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const first = trip({ id: "a" });
@@ -13,6 +14,21 @@ const logbook = {
   easylog_vehicles: ["CAR-1"],
   easylog_trips: [withPhoto, trip({ id: "b", hoursAgo: 5 })],
   easylog_active_trip: runningTrip({ distance: 14.6, lastFix }),
+};
+// The running trip of a file ends where it was when the file was made.
+const { time, ...place } = lastFix;
+const timestamp = new Date(time).toISOString();
+const restored = {
+  ...logbook,
+  easylog_active_trip: {
+    ...logbook.easylog_active_trip,
+    stop: {
+      timestamp,
+      distance: 14.6,
+      location: { ...place, timestamp, address: "-33.8688°, 151.2093°" },
+      byCar: false,
+    },
+  },
 };
 const settings = {
   easylog_bt_config: { deviceName: "Hilux", vehicleReg: "CAR-1", autoEndTrip: true },
@@ -86,9 +102,11 @@ test("an exported backup brings everything back on another device", async () => 
     await importFile(page, JSON.stringify(backup.content));
     await restore(page);
     await page.getByText("Trips restored successfully").waitFor();
-    for (const key of Object.keys(logbook)) {
-      assert.deepEqual(await stored(page, key), asStored(logbook[key]), key);
+    for (const key of Object.keys(restored)) {
+      assert.deepEqual(await stored(page, key), asStored(restored[key]), key);
     }
+    await page.getByRole("button", { name: "Save to Logbook" }).click();
+    await page.getByText("Trip saved (14.6 km)").waitFor();
   });
 });
 
@@ -129,9 +147,14 @@ const waitForCopies = (page, tripCounts) =>
       const root = await navigator.storage.getDirectory();
       const folder = await root.getDirectoryHandle("easylog", { create: true });
       const found = [];
-      for await (const [name, file] of folder.entries()) {
-        const text = await (await file.getFile()).text();
-        found.push(`${name} ${text && JSON.parse(text).history.length}`);
+      try {
+        for await (const [name, file] of folder.entries()) {
+          const text = await (await file.getFile()).text();
+          found.push(`${name} ${text && JSON.parse(text).history.length}`);
+        }
+      } catch {
+        // The app is writing. Chromium has just renamed the temporary file of a copy.
+        return false;
       }
       return (
         found
@@ -213,15 +236,43 @@ test("archive and reset keeps the cars and settings, and the archive holds every
     await importFile(page, JSON.stringify(archive.content));
     await restore(page);
     await page.getByText("Full archive restored successfully").waitFor();
-    for (const [key, value] of Object.entries({ ...logbook, ...settings })) {
+    for (const [key, value] of Object.entries({ ...restored, ...settings })) {
       const expected = typeof value === "string" ? value : JSON.stringify(value);
       assert.equal(await page.evaluate((name) => localStorage.getItem(name), key), expected, key);
     }
     // The settings are in use without a restart.
-    await page.getByTitle("Discard Trip").click();
-    await page.getByRole("dialog").getByRole("button", { name: "Discard Trip" }).click();
+    await page.getByRole("button", { name: "Save to Logbook" }).click();
     await page.getByText("Passenger Mode Active", { exact: true }).waitFor();
     await page.getByRole("button", { name: /Start New Trip/ }).waitFor();
+  });
+});
+
+test("the odometer of a car goes on after its trips were archived", async () => {
+  const storage = { ...twoCars, easylog_trips: [trip({ from: 45200, distance: 100 })] };
+  await openApp({ storage, init: phone }, async (page) => {
+    await openBackups(page);
+    await page.getByRole("button", { name: "Archive & Reset", exact: true }).click();
+    await download(page, page.getByRole("button", { name: "Confirm Reset" }));
+    await page.getByRole("button", { name: /Start GPS Trip/ }).click();
+    const reading = page.locator('div.fixed input[type="number"]');
+    assert.equal(await reading.inputValue(), "45300");
+    // What the car has driven since then is missing in the new logbook.
+    await reading.fill("45350");
+    await page.getByRole("button", { name: "Start Live GPS Tracking" }).click();
+    await page.getByText("+ 50 km", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Skip", exact: true }).click();
+    await page.getByTitle("Discard Trip").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Discard Trip" }).click();
+    // It is still known in the other unit and under another plate.
+    await openSettings(page);
+    await page.getByRole("button", { name: "Imperial (Miles - mi)" }).click();
+    await page.getByTitle("Edit Registration").first().click();
+    await page.locator('input[value="CAR-1"]').fill("NEW-1");
+    await page.keyboard.press("Enter");
+    await page.reload();
+    await connectCar(page);
+    const { registrationNumber, start } = await stored(page, "easylog_active_trip");
+    assert.deepEqual([registrationNumber, start.value], ["NEW-1", 28148]);
   });
 });
 

@@ -6,6 +6,8 @@ export const BACKUPS_KEY = "easylog_backups";
 
 export const VEHICLES_KEY = "easylog_vehicles";
 
+export const READINGS_KEY = "easylog_last_readings";
+
 export const UNIT_KEY = "easylog_unit";
 
 export const TRACKING_MODE_KEY = "easylog_tracking_mode";

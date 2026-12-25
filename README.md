@@ -60,9 +60,9 @@ tests/browser/             Tests of the app in Chromium (app.js: shared steps, p
                            stand-ins for GPS, car Bluetooth and alerts)
 ```
 
-Trips, cars, the unit and the snapshots are stored in the browser. Only
-`src/services/logbook.js` reads and writes them. To change something, call
-`logbook.change(...)`: it starts from what is stored at that moment. So two open
+Trips, cars, their last odometer readings, the unit and the snapshots are stored in
+the browser. Only `src/services/logbook.js` reads and writes them. To change something,
+call `logbook.change(...)`: it starts from what is stored at that moment. So two open
 windows, or a late answer from the network, never undo each other's changes.
 
 `src/services/distance.js` counts the distance of a GPS trip, one position after

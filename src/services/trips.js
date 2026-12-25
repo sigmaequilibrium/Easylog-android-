@@ -16,7 +16,7 @@ const isPlace = (place) =>
     isNumber(place.latitude) &&
     isNumber(place.longitude));
 
-const isReading = (reading) =>
+export const isReading = (reading) =>
   Number.isFinite(reading?.value) &&
   !Number.isNaN(Date.parse(reading.timestamp)) &&
   isText(reading.imageUrl) &&

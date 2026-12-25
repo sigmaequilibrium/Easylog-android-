@@ -1,5 +1,6 @@
 // The saved trips, the running trip, the cars, the unit and the snapshots. The app reads and
-// changes them here and nowhere else.
+// changes them here and nowhere else. `readings` are the last odometer readings of cars whose trips
+// are gone, see readings.js.
 //
 // - A change starts from what is stored at that moment. Two changes in a row, a late answer from
 //   the network and a second window never undo each other.
@@ -11,11 +12,13 @@ import {
   ACTIVE_TRIP_KEY,
   BACKUPS_KEY,
   OWN_DATA_KEY,
+  READINGS_KEY,
   TRIPS_KEY,
   UNIT_KEY,
   VEHICLES_KEY,
 } from "../constants/storageKeys.js";
 import { newId } from "../utils/id.js";
+import { tidyReadings } from "./readings.js";
 import { SAMPLE_VEHICLES } from "./sampleTrips.js";
 import { photosOf, readTrip, tidyTrips, withKnownPhotos, withoutPhotos } from "./trips.js";
 
@@ -23,6 +26,7 @@ const KEYS = {
   trips: TRIPS_KEY,
   activeTrip: ACTIVE_TRIP_KEY,
   vehicles: VEHICLES_KEY,
+  readings: READINGS_KEY,
   snapshots: BACKUPS_KEY,
 };
 
@@ -159,6 +163,7 @@ export const openLogbook = (storage) => {
       trips,
       activeTrip: readTrip(activeTrip),
       vehicles,
+      readings: tidyReadings(read(KEYS.readings)),
       unit,
       snapshots,
     });

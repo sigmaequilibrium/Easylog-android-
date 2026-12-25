@@ -103,6 +103,7 @@ import {
   notifyVerificationNeeded,
   openFromAlert,
 } from "./services/notifications";
+import { lastReadingOf, lastReadings, renameReading } from "./services/readings";
 import { SAMPLE_TRIPS, isSampleTrip, ownTripFromSample } from "./services/sampleTrips";
 import { withoutPhotos } from "./services/trips";
 import { buildLogbookCsv } from "./utils/csv";
@@ -110,7 +111,7 @@ import { financialYearStart, localDay } from "./utils/dates";
 import { downloadFile } from "./utils/download";
 import { formatDistance, formatOdometer } from "./utils/format";
 import { newId } from "./utils/id";
-import { convertTrip } from "./utils/units";
+import { convertReadings, convertTrip } from "./utils/units";
 
 // The first versions of the app kept the same settings under another name.
 const readSetting = (key) =>
@@ -156,6 +157,7 @@ export function App() {
     activeTrip: e,
     trips: s,
     vehicles: a,
+    readings,
     unit: b,
     snapshots: zt,
     ownData,
@@ -497,7 +499,8 @@ export function App() {
       return keepScreenOn(setIsWakeLockActive);
     }
   }, [isGpsTrip, z]);
-  const lastKnownOdoForVehicle = (D) => Math.round(Re(D)?.end.value ?? 0) || null;
+  const lastKnownOdoForVehicle = (D) =>
+    Math.round(lastReadingOf(logbook.getState(), D)?.value ?? 0) || null;
   const ta = () => {
     if (g === "gps") {
       set_(true);
@@ -541,11 +544,11 @@ export function App() {
   };
   // What the car has driven since its last trip without the logbook, or null.
   const findGap = (vehicle, currentOdo, time = new Date().toISOString()) => {
-    const { trips } = logbook.getState();
-    const last = Re(vehicle)?.end;
+    const log = logbook.getState();
+    const last = lastReadingOf(log, vehicle);
     // The reading as the user sees it: a converted one has decimals.
     const lastOdo = Math.round(last?.value ?? 0);
-    if (!last || currentOdo <= lastOdo || isFirstReading(vehicle, currentOdo, trips)) {
+    if (currentOdo <= lastOdo || isFirstReading(vehicle, currentOdo, log)) {
       return null;
     }
     return {
@@ -846,6 +849,7 @@ export function App() {
       vehicles: [...new Set(log.vehicles.map((ge) => (ge === Q ? $ : ge)))].sort(),
       trips: log.trips.map(renamed),
       activeTrip: renamed(log.activeTrip),
+      readings: renameReading(log.readings, Q, $),
     }));
     // The Bluetooth device, the calibration and the filter of the list belong to the car too.
     const config = renameVehicleInConfig(te, Q, $);
@@ -882,18 +886,6 @@ export function App() {
     } else if (error === "permission") {
       setRr(true);
     }
-  };
-  const Re = (D) => {
-    const Y = logbook
-      .getState()
-      .trips.filter((Q) => Q.registrationNumber === D && Q.status === "completed" && Q.end);
-    if (Y.length === 0) {
-      return null;
-    }
-    return Y.sort((Q, $) => {
-      const J = new Date(Q.end.timestamp).getTime();
-      return new Date($.end.timestamp).getTime() - J;
-    })[0];
   };
   const bt = (D, Y, Q, clientName_1, J, X) => {
     if (X) {
@@ -1101,7 +1093,10 @@ export function App() {
       alert("Failed to generate archive. Data was NOT reset.");
       return;
     }
-    logbook.change(() => ({ trips: [], activeTrip: null, snapshots: [] }), { snapshot: "none" });
+    logbook.change(
+      (log) => ({ trips: [], activeTrip: null, snapshots: [], readings: lastReadings(log) }),
+      { snapshot: "none" },
+    );
     setXe(false);
     showNotification("System archived and reset successfully.", "success");
   };
@@ -1176,20 +1171,19 @@ export function App() {
       return;
     }
     const count = trips.length + (activeTrip ? 1 : 0);
+    const inNewUnit = (log) => ({
+      unit,
+      trips: log.trips.map((trip) => convertTrip(trip, log.unit, unit)),
+      activeTrip: convertTrip(log.activeTrip, log.unit, unit),
+      readings: convertReadings(log.readings, log.unit, unit),
+    });
     if (count === 0) {
-      logbook.change(() => ({ unit }));
+      logbook.change(inNewUnit);
       return;
     }
     const [from, to] = unit === "mi" ? ["kilometers", "miles"] : ["miles", "kilometers"];
     const convert = () => {
-      const isStored = changeTrips(
-        (log) => ({
-          unit,
-          trips: log.trips.map((trip) => convertTrip(trip, log.unit, unit)),
-          activeTrip: convertTrip(log.activeTrip, log.unit, unit),
-        }),
-        { snapshot: "before" },
-      );
+      const isStored = changeTrips(inNewUnit, { snapshot: "before" });
       if (isStored) {
         showNotification(`Saved trips converted to ${to}`, "success");
       } else {
@@ -1825,6 +1819,7 @@ export function App() {
           vehicles={a}
           selectedVehicle={selectedVehicle}
           history={s}
+          readings={readings}
           onSaveCalibrationTrip={(D) => {
             Zn(D);
             setQl(false);

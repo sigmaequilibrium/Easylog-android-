@@ -16,7 +16,7 @@ const calibrate = (reading, logbookReading, trips, unit = "km") =>
     undefined,
     "Monthly",
     unit,
-    isFirstReading("CAR-1", reading, trips),
+    isFirstReading("CAR-1", reading, { trips, readings: {} }),
   );
 
 test("the first reading of a car is a starting point and no distance", () => {

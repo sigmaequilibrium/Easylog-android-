@@ -23,6 +23,7 @@ export const CalibrationModal = ({
   vehicles,
   selectedVehicle,
   history,
+  readings,
   onSaveCalibrationTrip,
   lastKnownOdoForVehicle,
   distanceUnit,
@@ -51,7 +52,7 @@ export const CalibrationModal = ({
   const prefilledValue = (x && lastKnownOdoForVehicle(x)) || 0;
   const R = parseInt(y, 10);
   const W = !isNaN(R) && R > 0;
-  const isFirst = W && x !== "" && isFirstReading(x, R, history);
+  const isFirst = W && x !== "" && isFirstReading(x, R, { trips: history, readings });
   const Z = W && !isFirst ? R - prefilledValue : 0;
   const H = x ? getCalibrationStatus(x, history) : null;
   const U = () => {

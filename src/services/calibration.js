@@ -1,4 +1,5 @@
 import { newId } from "../utils/id.js";
+import { lastReadingOf } from "./readings.js";
 
 const CALIBRATION_KEY_PREFIX = "easylog_calibration_";
 
@@ -117,25 +118,12 @@ export function renameCalibration(from, to) {
   }
 }
 
-// Whether this is the first time that the logbook learns the odometer of a car. There is no trip
-// yet, or the trips were only counted up from 0 and are far below the dashboard. What the car drove
-// before is no trip then. A new car that is logged from 0 on is not far below its dashboard.
-export function isFirstReading(vehicle, reading, trips) {
-  const ofCar = trips.filter(
-    (trip) => trip.end && trip.registrationNumber?.toUpperCase() === vehicle.toUpperCase(),
-  );
-  if (ofCar.length === 0) {
-    return true;
-  }
-  const first = ofCar.reduce((a, b) =>
-    new Date(b.start.timestamp) < new Date(a.start.timestamp) ? b : a,
-  );
-  const highest = Math.max(...ofCar.map((trip) => trip.end.value));
-  return (
-    !ofCar.some((trip) => trip.isCalibration) &&
-    Math.round(first.start.value) === 0 &&
-    highest < reading / 2
-  );
+// Whether this is the first time that the logbook learns the odometer of a car. There is no reading
+// yet, or it was only counted up from 0 and is far below the dashboard. What the car drove before
+// is no trip then. A new car that is logged from 0 on is not far below its dashboard.
+export function isFirstReading(vehicle, reading, log) {
+  const last = lastReadingOf(log, vehicle);
+  return !last || (last.isCounted && last.value < reading / 2);
 }
 
 // A first reading is a starting point: it starts and ends at the reading of the dashboard.
