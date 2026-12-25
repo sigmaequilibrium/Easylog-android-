@@ -37,6 +37,8 @@ const useBrowser = ({ registration, permission = "granted" } = {}) => {
 };
 
 const saved = trip({ distance: 12.34, verificationStatus: "pending" });
+// The number has the sign for decimals that this computer uses.
+const driven = (12.3).toLocaleString();
 
 beforeEach(() => useStorage());
 
@@ -51,15 +53,19 @@ test("the alerts of a trip say what was driven", async () => {
     shown.worker.map(({ title, body, data }) => [title, body, data?.action]),
     [
       ["Trip started: CAR-1", "GPS tracking is on. Drive safely.", undefined],
-      ["Trip ended: 12.3 km", "CAR-1, 30 min, to 2 Church St, Parramatta.", "open_verification"],
       [
-        "Trip saved: needs verification",
-        "12.3 km (CAR-1). Tap to review Work vs Personal and add a reason.",
+        `Trip ended: ${driven} km`,
+        "CAR-1, 30 min, to 2 Church St, Parramatta.",
         "open_verification",
       ],
       [
         "Trip saved: needs verification",
-        "12.3 mi (CAR-1). Tap to review Work vs Personal and add a reason. 3 trips are waiting.",
+        `${driven} km (CAR-1). Tap to review Work vs Personal and add a reason.`,
+        "open_verification",
+      ],
+      [
+        "Trip saved: needs verification",
+        `${driven} mi (CAR-1). Tap to review Work vs Personal and add a reason. 3 trips are waiting.`,
         "open_verification",
       ],
     ],
@@ -75,7 +81,7 @@ test("the alerts of a trip without a car leave the plate out", async () => {
   const [started, ended, waiting] = shown.worker;
   assert.equal(started.title, "Trip started");
   assert.equal(ended.body, "30 min, to 2 Church St, Parramatta.");
-  assert.match(waiting.body, /^12\.3 km\. Tap to review/);
+  assert.ok(waiting.body.startsWith(`${driven} km. Tap to review`), waiting.body);
 });
 
 test("an alert does not name a destination that nobody knows yet", async () => {

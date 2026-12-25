@@ -56,6 +56,27 @@ test("a suggestion applied in the trip editor keeps the client and notes", async
   });
 });
 
+test("the map and the trip editor do not ask about a trip with the trip itself", async () => {
+  const asked = [];
+  const ask = (request) => {
+    asked.push(request.postDataJSON().recentTrips.map(({ notes }) => notes));
+    return suggestion;
+  };
+  const storage = {
+    easylog_vehicles: ["CAR-1"],
+    easylog_trips: [trip({ id: "a", notes: "This one" }), trip({ id: "b", notes: "Earlier" })],
+  };
+  await openApp({ storage, answers: { "predict-trip-tag": ask } }, async (page) => {
+    await page.getByTitle("View Route Map", { exact: true }).first().click();
+    await page.getByRole("button", { name: /Apply AI Tag/ }).waitFor();
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByTitle("Edit Trip").first().click();
+    await page.getByRole("button", { name: /Predict Tags/ }).click();
+    await page.getByRole("button", { name: /Apply Suggestion/ }).waitFor();
+    assert.deepEqual(asked, [["Earlier"], ["Earlier"]]);
+  });
+});
+
 test("a late suggestion does not replace what the driver types at the end of a trip", async () => {
   let give;
   const answer = new Promise((resolve) => (give = resolve));

@@ -68,8 +68,10 @@ const isPersonalPlace = (address) =>
   !isStreetAddress(address) && PERSONAL_WORDS.some((word) => containsWords(address, word));
 
 // Suggests a type, a client and a reason for a trip. The notes go to the server with the question,
-// but the rules on this device only look at the addresses.
+// but the rules on this device only look at the addresses. A trip that is in the list already needs
+// its id in the question, or else it counts as an earlier trip to the same place.
 export async function predictTripTag(e, t = []) {
+  const others = t.filter(({ id }) => !id || id !== e.id);
   const {
     startAddress = "",
     endAddress = "",
@@ -143,7 +145,7 @@ export async function predictTripTag(e, t = []) {
         startTime,
         vehicle,
         notes,
-        recentTrips: t.slice(0, RECENT_TRIPS_SENT).map((R) => ({
+        recentTrips: others.slice(0, RECENT_TRIPS_SENT).map((R) => ({
           startAddress: R.startLocation?.address,
           endAddress: R.endLocation?.address,
           tripType: R.tripType,
@@ -166,7 +168,7 @@ export async function predictTripTag(e, t = []) {
   const G = !(z === 0 || z === 6) && M >= 8 && M <= 18;
   if (endAddress) {
     const v = endAddress.split(",")[0].trim().toLowerCase();
-    const T = t.find(
+    const T = others.find(
       (F) => F.endLocation?.address && isSameAddress(F.endLocation.address, endAddress),
     );
     if (T) {

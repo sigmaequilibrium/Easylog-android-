@@ -49,6 +49,75 @@ test("the card of an unverified trip shows its distance and buttons on a phone",
   }
 });
 
+test("no button sticks out of its box on a narrow phone", async () => {
+  const place = { address: "1 George St, Sydney", latitude: -33.8688, longitude: 151.2093 };
+  const waiting = Array.from({ length: 12 }, (_, i) =>
+    trip({ id: `trip-${i}`, hoursAgo: i + 1, verificationStatus: "pending" }),
+  );
+  const storage = {
+    easylog_vehicles: ["CAR-1"],
+    easylog_trips: waiting,
+    easylog_home_work_config: { home: place, work: place },
+  };
+  // How many pixels of the button are not in the box, whose padding stays free.
+  const sticksOut = (button, box) =>
+    button.evaluate((element, selector) => {
+      const around = element.closest(selector);
+      const { paddingRight } = getComputedStyle(around);
+      const edge = around.getBoundingClientRect().right - parseFloat(paddingRight);
+      return Math.max(0, Math.round(element.getBoundingClientRect().right - edge));
+    }, box);
+  for (const width of [320, 360, 375, 390]) {
+    await openApp({ width, storage }, async (page) => {
+      const found = [];
+      const check = async (button, box) => {
+        const pixels = await sticksOut(button, box);
+        if (pixels > 0) found.push(`${await button.innerText()}: ${pixels} px`);
+      };
+      await check(page.getByRole("button", { name: "Review & Commit (12)" }), ".rounded-2xl");
+      await page.getByTitle("Edit Trip").first().click();
+      await check(page.getByRole("button", { name: "Save Trip" }), ".border-t");
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByTitle("Settings").click();
+      await page.getByRole("button", { name: "3. Home & Work" }).click();
+      const radius = page.getByRole("button", { name: "600m" });
+      assert.equal(await radius.count(), 2);
+      for (const button of await radius.all()) await check(button, ".rounded-xl");
+      assert.deepEqual(found, [], `on a ${width} px screen`);
+    });
+  }
+});
+
+test("every page of the settings starts at its top", async () => {
+  await openApp({ storage: oneTrip }, async (page) => {
+    await page.getByTitle("Settings").click();
+    const next = page.getByRole("button", { name: /^Next: / });
+    const content = page.locator("div.fixed .overflow-y-auto").first();
+    const isBelowTop = () => content.evaluate((element) => element.scrollTop > 0);
+    for (let pages = 0; pages < 5; pages++) {
+      const title = await next.innerText();
+      await next.scrollIntoViewIfNeeded();
+      assert.ok(await isBelowTop(), `"${title}" is visible without scrolling`);
+      await next.click();
+      assert.equal(await isBelowTop(), false, `after "${title}"`);
+    }
+  });
+});
+
+test("the title of the calibration has room above and below it", async () => {
+  await openApp({ storage: oneTrip }, async (page) => {
+    await page.getByTitle(/Odometer Calibration/).click();
+    const space = await page
+      .getByRole("heading", { name: "ATO Odometer Calibration" })
+      .evaluate((title) => {
+        const header = title.closest(".bg-gradient-to-r").getBoundingClientRect();
+        const text = title.parentElement.getBoundingClientRect();
+        return Math.min(text.top - header.top, header.bottom - text.bottom);
+      });
+    assert.ok(space >= 12, `only ${space} px`);
+  });
+});
+
 test("the buttons of a verified trip are visible without a mouse", async () => {
   const waitForButtons = (page, opacity) =>
     page.waitForFunction(

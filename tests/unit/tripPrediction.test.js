@@ -61,6 +61,15 @@ test("the name of a place still tells something about the trip", async (t) => {
   assert.equal(await type(bunnings), "work");
 });
 
+test("a trip is no earlier trip to its own destination", async (t) => {
+  const [address, saturday] = ["5 High St, Ryde", "2026-02-14T10:00:00"];
+  const itself = { id: "a", endLocation: { address }, tripType: "work", clientName: "Smith" };
+  const question = { id: "a", endAddress: address, startTime: saturday };
+  const type = async (trips) => (await suggest(t, question, trips)).predictedTripType;
+  assert.equal(await type([itself]), "personal");
+  assert.equal(await type([itself, { ...itself, id: "b" }]), "work");
+});
+
 test("an earlier trip counts as the same destination only for the same house", async (t) => {
   const earlier = {
     endLocation: { address: "14 King Street, Newtown" },

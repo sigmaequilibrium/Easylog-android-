@@ -73,6 +73,10 @@ What a trip does when it stops, goes on or gets saved is in `src/services/liveTr
 
 Stack: React 18.3, Vite 6, Tailwind CSS 3.4, Leaflet 1.9.4, lucide-react 0.555.
 
+`overrides` in `package.json` gives the build tool `workbox-build` a newer `glob`,
+because the version it asks for has known weaknesses. Remove the entry when
+`workbox-build` asks for version 14 or newer itself.
+
 ## What's original and what's rebuilt
 
 - **Front end (`src/`)** — the original app logic, decompiled. Component, file and
@@ -83,8 +87,9 @@ Stack: React 18.3, Vite 6, Tailwind CSS 3.4, Leaflet 1.9.4, lucide-react 0.555.
   endpoints were recreated from what the app sends and expects:
   `/api/analyze-odometer`, `/api/predict-trip-tag`, `/api/geocode`,
   `/api/reverse-geocode`. The odometer prompt is the app's own; the trip-tagging
-  prompt was written fresh. If any endpoint fails, the app falls back to its
-  built-in rules and public map services, as it did before.
+  prompt was written fresh. If the endpoint for trip tags or addresses fails, the
+  app falls back to its built-in rules and public map services. Without the odometer
+  endpoint the reading has to be typed.
 - **Styles** — Tailwind is set up as a real build again (the APK only had the
   compiled CSS), so new Tailwind classes work.
 - **Not included** — the Android-only native code (e.g. the `window.AndroidBridge`

@@ -123,27 +123,29 @@ test("a running trip is discarded, but only after a question", async () => {
   }
 });
 
+// The card of a trip that waits for the review.
+const card = (page, number) =>
+  page.locator("div.rounded-2xl", { hasText: `Requires Verification #${number}` }).last();
+const pending = { verificationStatus: "pending" };
+
 test("confirming all trips at once keeps what was typed for each", async () => {
-  const pending = { verificationStatus: "pending" };
   const storage = {
     easylog_vehicles: ["CAR-1", "CAR-2"],
     easylog_trips: [trip({ id: "a", ...pending }), trip({ id: "b", ...pending }), trip()],
   };
   await openApp({ storage }, async (page) => {
     await page.getByRole("button", { name: /Review & Commit/ }).click();
-    const card = (number) =>
-      page.locator("div.rounded-2xl", { hasText: `Requires Verification #${number}` }).last();
-    await card(1).getByRole("button", { name: "Personal" }).click();
-    await card(1)
+    await card(page, 1).getByRole("button", { name: "Personal" }).click();
+    await card(page, 1)
       .getByPlaceholder(/Client consultation/)
       .fill("School run");
-    await card(2)
+    await card(page, 2)
       .getByPlaceholder(/Client consultation/)
       .fill("Quote");
-    await card(2)
+    await card(page, 2)
       .getByPlaceholder(/Acme Corp/)
       .fill("Smith");
-    await card(2).locator("select").selectOption("CAR-2");
+    await card(page, 2).locator("select").selectOption("CAR-2");
     await page.getByRole("button", { name: "Commit All (2)" }).click();
     await page.getByText(/All 2 trips verified/).waitFor();
     const saved = (await stored(page, "easylog_trips")).map((t) =>
@@ -154,6 +156,41 @@ test("confirming all trips at once keeps what was typed for each", async () => {
       "b,verified,work,Quote,Smith,CAR-2",
       "trip-1,verified,work,,,CAR-1",
     ]);
+  });
+});
+
+test("the map and the editor go on with what was typed in the queue", async () => {
+  const storage = {
+    easylog_vehicles: ["CAR-1"],
+    easylog_trips: [trip({ id: "a", ...pending }), trip({ id: "b", ...pending })],
+  };
+  await openApp({ storage }, async (page) => {
+    const saved = async () =>
+      (await stored(page, "easylog_trips")).map((t) =>
+        [t.id, t.verificationStatus, t.tripType, t.notes, t.clientName].join(),
+      );
+    const reason = (number) => card(page, number).getByPlaceholder(/Client consultation/);
+    await page.getByRole("button", { name: /Review & Commit/ }).click();
+    await reason(1).fill("Dentist");
+    await reason(2).fill("Paint");
+    await card(page, 2).getByRole("button", { name: "Map" }).click();
+    const map = page.locator("div.fixed.inset-0", { hasText: "Trip Route Map" });
+    await map.getByRole("button", { name: "Personal", exact: true }).click();
+    await map.getByRole("button", { name: "Done" }).click();
+    assert.deepEqual(await saved(), ["a,pending,work,Dentist,", "b,pending,personal,Paint,"]);
+    await card(page, 1).getByRole("button", { name: "Personal" }).click();
+    await card(page, 2)
+      .getByPlaceholder(/Acme Corp/)
+      .fill("Smith");
+    await card(page, 1).getByRole("button", { name: "Full Edit" }).click();
+    const notes = page.getByPlaceholder(/Client Meeting with XYZ/);
+    assert.equal(await notes.inputValue(), "Dentist");
+    await notes.fill("Dentist, 2 fillings");
+    await page.getByRole("button", { name: /Save Trip/ }).click();
+    await page.getByText("Dentist, 2 fillings").first().waitFor();
+    const [first, second] = await saved();
+    assert.match(first, /^a,\w+,personal,Dentist, 2 fillings,$/);
+    assert.equal(second, "b,pending,personal,Paint,Smith");
   });
 });
 

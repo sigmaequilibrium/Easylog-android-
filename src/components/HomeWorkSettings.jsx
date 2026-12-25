@@ -440,9 +440,9 @@ export const HomeWorkSettings = ({ onSaved, showNotification }) => {
                 </span>
               )}
             </div>
-            <div className="flex items-center justify-between pt-1 border-t border-emerald-200/60 text-xs">
-              <span className="text-gray-600 font-medium">Detection Geofence Radius:</span>
-              <div className="flex items-center space-x-1">
+            <div className="flex flex-wrap items-center justify-between pt-1 border-t border-emerald-200/60 text-xs">
+              <span className="flex-1 text-gray-600 font-medium">Detection Geofence Radius:</span>
+              <div className="flex flex-wrap items-center gap-1">
                 {[150, 250, 400, 600].map((k) => (
                   <button
                     key={k}
@@ -600,9 +600,9 @@ export const HomeWorkSettings = ({ onSaved, showNotification }) => {
                 </span>
               )}
             </div>
-            <div className="flex items-center justify-between pt-1 border-t border-indigo-200/60 text-xs">
-              <span className="text-gray-600 font-medium">Detection Geofence Radius:</span>
-              <div className="flex items-center space-x-1">
+            <div className="flex flex-wrap items-center justify-between pt-1 border-t border-indigo-200/60 text-xs">
+              <span className="flex-1 text-gray-600 font-medium">Detection Geofence Radius:</span>
+              <div className="flex flex-wrap items-center gap-1">
                 {[150, 250, 400, 600].map((k) => (
                   <button
                     key={k}

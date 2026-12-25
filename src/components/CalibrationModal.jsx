@@ -90,7 +90,7 @@ export const CalibrationModal = ({
     <>
       <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-fade-in">
         <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[92vh]">
-          <div className="px-6 py-4.5 border-b border-gray-100 flex justify-between items-center bg-gradient-to-r from-amber-600 via-amber-700 to-indigo-800 text-white shrink-0">
+          <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gradient-to-r from-amber-600 via-amber-700 to-indigo-800 text-white shrink-0">
             <div className="flex items-center space-x-2.5">
               <div className="bg-white/20 p-2.5 rounded-2xl backdrop-blur-md">
                 <Gauge size={22} className="text-white" />

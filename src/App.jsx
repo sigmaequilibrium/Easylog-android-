@@ -220,13 +220,11 @@ export function App() {
     }
     return isStored;
   };
-  // Marks the given trips as verified, each with the edits made in the queue.
-  const onCommitTrips = (editsById) =>
+  // Saves the edits made in the queue, by the id of the trip.
+  const onEditTrips = (editsById) =>
     changeTrips((log) => ({
       trips: log.trips.map((trip) =>
-        editsById[trip.id]
-          ? { ...trip, ...editsById[trip.id], verificationStatus: "verified" }
-          : trip,
+        editsById[trip.id] ? { ...trip, ...editsById[trip.id] } : trip,
       ),
     }));
   const [ye, setYe] = useState(false);
@@ -1340,9 +1338,9 @@ export function App() {
         {unverifiedTrips.length > 0 && (
           <div
             onClick={() => setGe(true)}
-            className="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 rounded-2xl p-4 text-white shadow-md shadow-amber-500/20 border border-amber-400/30 flex items-start justify-between gap-3 cursor-pointer hover:shadow-lg transition-all transform hover:-translate-y-0.5 group animate-fade-in"
+            className="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 rounded-2xl p-4 text-white shadow-md shadow-amber-500/20 border border-amber-400/30 flex flex-wrap items-start justify-between gap-3 cursor-pointer hover:shadow-lg transition-all transform hover:-translate-y-0.5 group animate-fade-in"
           >
-            <div className="flex items-start space-x-3">
+            <div className="flex flex-1 items-start space-x-3">
               <div className="p-2 bg-white/20 backdrop-blur-md rounded-xl shrink-0 mt-0.5 group-hover:scale-105 transition-transform">
                 <FileCheck size={20} className="text-white" />
               </div>
@@ -1369,7 +1367,7 @@ export function App() {
                 D.stopPropagation();
                 setGe(true);
               }}
-              className="px-3 py-2 bg-white hover:bg-amber-50 text-amber-900 font-bold text-xs rounded-xl shadow-xs transition shrink-0 flex items-center space-x-1 whitespace-nowrap active:scale-95 self-center"
+              className="px-3 py-2 bg-white hover:bg-amber-50 text-amber-900 font-bold text-xs rounded-xl shadow-xs transition shrink-0 flex items-center space-x-1 whitespace-nowrap active:scale-95 self-center ml-auto"
             >
               <span>Review & Commit ({unverifiedTrips.length})</span>
               <ArrowRight size={13} />
@@ -1790,12 +1788,12 @@ export function App() {
           unverifiedTrips={unverifiedTrips}
           vehicles={a}
           distanceUnit={b}
-          onCommitTrips={onCommitTrips}
+          onEditTrips={onEditTrips}
           onDeleteTrip={qr}
           onViewMap={onViewMap}
-          onOpenFullEditor={(D) => {
+          onOpenFullEditor={({ id }) => {
             setGe(false);
-            onEdit(D);
+            onEdit(logbook.getState().trips.find((trip) => trip.id === id));
           }}
           showNotification={showNotification}
         />

@@ -26,6 +26,12 @@ const asPlainText = (text) => text.replace(/[&<>]/g, (sign) => `&#${sign.charCod
 const popupHtml = (title, ...lines) =>
   [`<b>${asPlainText(title)}</b>`, ...lines.map(asPlainText)].join("<br>");
 
+// The address of a place, or what else the trip knows about it.
+const nameOf = (place, reading, logged) => {
+  if (place?.address) return place.address;
+  return place?.latitude || reading?.location?.latitude ? logged : "No location recorded";
+};
+
 export const RouteMapModal = ({
   isOpen,
   onClose,
@@ -55,6 +61,7 @@ export const RouteMapModal = ({
     set_(true);
     predictTripTag(
       {
+        id: trip.id,
         startAddress: trip.startLocation?.address,
         endAddress: trip.endLocation?.address,
         startLocation: trip.startLocation,
@@ -524,7 +531,7 @@ export const RouteMapModal = ({
                 Start Location
               </div>
               <p className="text-gray-900 font-medium truncate text-xs">
-                {trip.startLocation?.address || "Start Coordinates Logged"}
+                {nameOf(trip.startLocation, trip.start, "Start Coordinates Logged")}
               </p>
               <div className="text-[10px] text-gray-500 font-mono">
                 Odometer: {formatOdometer(trip.start.value)} {distanceUnit}
@@ -536,7 +543,7 @@ export const RouteMapModal = ({
                 Destination / End Location
               </div>
               <p className="text-gray-900 font-medium truncate text-xs">
-                {trip.endLocation?.address || "Destination Coordinates Logged"}
+                {nameOf(trip.endLocation, trip.end, "Destination Coordinates Logged")}
               </p>
               <div className="text-[10px] text-gray-500 font-mono">
                 Odometer:{" "}

@@ -39,6 +39,26 @@ test("the route map shows both ends of a long trip the first time it is opened",
   });
 });
 
+test("the map only speaks of coordinates that a trip has", async () => {
+  // The address of the coordinates is still being looked up.
+  const answers = { "reverse-geocode": () => new Promise(() => {}) };
+  for (const [place, texts] of [
+    [null, ["No location recorded", "No location recorded"]],
+    [
+      { latitude: -33.8688, longitude: 151.2093 },
+      ["Start Coordinates Logged", "Destination Coordinates Logged"],
+    ],
+  ]) {
+    const easylog_trips = [trip({ startLocation: place, endLocation: place })];
+    await openApp({ storage: { ...vehicles, easylog_trips }, answers }, async (page) => {
+      await page.getByRole("button", { name: "Map View" }).click();
+      const shown = page.getByText(/^(No location recorded|\w+ Coordinates Logged)$/);
+      await shown.first().waitFor();
+      assert.deepEqual(await shown.allInnerTexts(), texts);
+    });
+  }
+});
+
 test("HTML in an address or a name is only text on the map", async () => {
   const html = '<img src="x" onerror="window.ran = true">';
   const place = { latitude: -33.8688, longitude: 151.2093, address: `Address ${html}` };

@@ -99,7 +99,7 @@ test("every change of the trips is kept as a snapshot, without photos", () => {
     [8, 7, 6, 5, 4, 3],
   );
   assert.equal(snapshots[0].unit, "mi");
-  assert.equal(storage.getItem("easylog_backups").includes("aaaa"), false);
+  assert.equal(storage.getItem("easylog_backups").includes("a".repeat(50)), false);
   assert.equal(logbook.getState().trips[0].end.imageUrl.length, 50);
   logbook.change((log) => ({ trips: [...log.trips] }), { snapshot: "none" });
   assert.equal(logbook.getState().snapshots[0].id, snapshots[0].id, "nothing has changed");

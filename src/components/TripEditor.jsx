@@ -79,6 +79,7 @@ export const TripEditor = ({
       const ye = de && P && de >= P ? de - P : initialTrip?.distance || 0;
       const ke = await predictTripTag(
         {
+          id: initialTrip?.id,
           startAddress: initialTrip?.startLocation?.address,
           endAddress: initialTrip?.endLocation?.address,
           startLocation: initialTrip?.startLocation,
@@ -493,7 +494,7 @@ export const TripEditor = ({
                 </div>
               </div>
             ) : (
-              <div className="flex justify-between items-center">
+              <div className="flex flex-wrap gap-2 justify-between items-center">
                 {initialTrip ? (
                   <button
                     onClick={Me}
@@ -506,7 +507,7 @@ export const TripEditor = ({
                 ) : (
                   <div />
                 )}
-                <div className="flex space-x-3">
+                <div className="flex space-x-3 ml-auto">
                   <button
                     onClick={onClose}
                     className="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg transition"

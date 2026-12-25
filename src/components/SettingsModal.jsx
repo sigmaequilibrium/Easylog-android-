@@ -407,6 +407,8 @@ export const SettingsModal = ({
       }),
     );
   };
+  const wakeLockSetting = keepScreenAwake ? "On" : "Off";
+  const wakeLock = "wakeLock" in navigator ? wakeLockSetting : "Not supported";
   const Vs = async () => {
     const registration = await navigator.serviceWorker?.getRegistration();
     const newVersion = registration?.waiting;
@@ -514,7 +516,8 @@ export const SettingsModal = ({
             </button>
           </div>
         </div>
-        <div className="p-5 space-y-6 overflow-y-auto text-xs text-gray-700">
+        {/* The key makes every page start at its top. */}
+        <div key={fe} className="p-5 space-y-6 overflow-y-auto text-xs text-gray-700">
           {fe === "setup" && (
             <div className="space-y-5 animate-fade-in">
               <div className="bg-gradient-to-r from-indigo-50/80 to-blue-50/60 border border-indigo-200/80 rounded-2xl p-4 space-y-2.5">
@@ -864,8 +867,10 @@ export const SettingsModal = ({
                         </div>
                       </div>
                     </div>
-                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0">
-                      Active
+                    <span
+                      className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full shrink-0 ${wakeLock === "On" ? "bg-emerald-100 text-emerald-800" : "bg-gray-100 text-gray-600"}`}
+                    >
+                      {wakeLock}
                     </span>
                   </div>
                 </div>
@@ -2126,7 +2131,7 @@ export const SettingsModal = ({
                           <Check size={12} className="mr-0.5" /> Supported
                         </>
                       ) : (
-                        <span className="text-gray-400">Fallback</span>
+                        <span className="text-gray-400">Not supported</span>
                       )}
                     </span>
                   </div>

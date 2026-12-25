@@ -34,7 +34,7 @@ export const VerificationQueue = ({
   unverifiedTrips,
   vehicles,
   distanceUnit = "km",
-  onCommitTrips,
+  onEditTrips,
   onDeleteTrip,
   onViewMap,
   onOpenFullEditor,
@@ -77,8 +77,17 @@ export const VerificationQueue = ({
     clientName: U.clientName.trim() || undefined,
     registrationNumber: U.registrationNumber.trim() || H.registrationNumber,
   });
+  const verified = { verificationStatus: "verified" };
+  // The map and the editor show and change the trips as they are stored. So what was typed goes
+  // there first, for all cards. The trips still wait for the review.
+  const openWithEdits = (open, H) => {
+    const typed = unverifiedTrips.filter(({ id }) => g[id]);
+    onEditTrips(Object.fromEntries(typed.map((trip) => [trip.id, editsOf(trip, g[trip.id])])));
+    setG({});
+    open(H);
+  };
   const _ = (H) => {
-    onCommitTrips({ [H.id]: editsOf(H, G(H)) });
+    onEditTrips({ [H.id]: { ...editsOf(H, G(H)), ...verified } });
     showNotification(
       `Trip (${formatDistance(H.distance)} ${distanceUnit}) committed to logbook!`,
       "success",
@@ -86,8 +95,10 @@ export const VerificationQueue = ({
   };
   const v = () => {
     if (unverifiedTrips.length !== 0) {
-      onCommitTrips(
-        Object.fromEntries(unverifiedTrips.map((H) => [H.id, g[H.id] ? editsOf(H, g[H.id]) : {}])),
+      onEditTrips(
+        Object.fromEntries(
+          unverifiedTrips.map((H) => [H.id, { ...(g[H.id] && editsOf(H, g[H.id])), ...verified }]),
+        ),
       );
       showNotification(
         `All ${unverifiedTrips.length} trips verified and committed to official logbook!`,
@@ -380,7 +391,7 @@ export const VerificationQueue = ({
                       {onViewMap && (
                         <button
                           type="button"
-                          onClick={() => onViewMap(H)}
+                          onClick={() => openWithEdits(onViewMap, H)}
                           className="px-2.5 py-1 text-gray-600 hover:text-indigo-600 hover:bg-gray-100 rounded-lg text-xs font-medium transition flex items-center space-x-1"
                           title="View route map"
                         >
@@ -391,7 +402,7 @@ export const VerificationQueue = ({
                       {onOpenFullEditor && (
                         <button
                           type="button"
-                          onClick={() => onOpenFullEditor(H)}
+                          onClick={() => openWithEdits(onOpenFullEditor, H)}
                           className="px-2.5 py-1 text-gray-600 hover:text-indigo-600 hover:bg-gray-100 rounded-lg text-xs font-medium transition flex items-center space-x-1"
                           title="Edit full odometer readings and timestamps"
                         >

@@ -239,6 +239,23 @@ test("the screen stays on again after a look at another app", async () => {
   });
 });
 
+test("the settings say whether the screen stays on", async () => {
+  const without = () => delete Navigator.prototype.wakeLock;
+  for (const [easylog_wake_lock, init, text] of [
+    ["true", phone, "On"],
+    ["false", phone, "Off"],
+    ["true", without, "Not supported"],
+  ]) {
+    await openApp({ storage: { ...oneTrip, easylog_wake_lock }, init }, async (page) => {
+      await page.getByTitle("Settings").click();
+      const line = page
+        .getByText("Prevents phone screen sleeping while driving")
+        .locator("../../..");
+      assert.equal(await line.locator("> span").innerText(), text);
+    });
+  }
+});
+
 test("the start dialog keeps what the driver enters when a car is added", async () => {
   await openApp({ storage: oneTrip, init: phone }, async (page) => {
     await openStartDialog(page);
@@ -267,6 +284,23 @@ test("the start dialog keeps what the driver enters when a car is added", async 
       [registrationNumber, reading.value, clientName],
       ["VAN-8", 1200, "Smith & Co"],
     );
+  });
+});
+
+test("a start dialog left open in another window does not replace the running trip", async () => {
+  await openApp({ storage: oneTrip, init: phone }, async (page, { context }) => {
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await openStartDialog(other);
+    await openStartDialog(page);
+    await start(page);
+    await follow(page, positions(drive([{ metres: 500, kmh: 50 }]), { accuracy: 5 }));
+    const { id, distance } = await activeTrip(page);
+    assert.ok(distance > 0.4, `${distance} km`);
+    await start(other);
+    await other.getByText("A trip is already currently active.").waitFor();
+    const running = await activeTrip(other);
+    assert.deepEqual([running.id, running.distance], [id, distance]);
   });
 });
 
