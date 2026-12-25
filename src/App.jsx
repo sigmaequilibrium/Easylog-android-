@@ -86,9 +86,9 @@ import {
   completedTrip,
   FRESH,
   isFalseStart,
+  isNextDrive,
   placeOf,
   resumeTrip,
-  SHORT_STOP,
   stopTrip,
   takeOverCarTrip,
   withHomeType,
@@ -292,7 +292,7 @@ export function App() {
         aeRef.current = true;
         window.history.replaceState({}, document.title, window.location.pathname);
         setTimeout(() => {
-          automation.current.start(ge || undefined);
+          automation.current.start(ge, J.get("device"), J.get("mac"));
         }, 500);
       } else if (X === "end_trip" || X === "bluetooth_end") {
         aeRef.current = true;
@@ -649,16 +649,19 @@ export function App() {
       );
       return;
     }
-    const isDevice = !!(Y || Q);
-    const { vehicleReg, matchedMapping } = matchVehicleForDevice(Y, te, Q);
-    if (isDevice && !D && !matchedMapping) {
+    const { matchedMapping } = matchVehicleForDevice(Y, te, Q, D);
+    if ((Y || Q) && !matchedMapping) {
       showNotification(`"${Y || Q}" belongs to no car, so no trip was started.`, "error");
       return;
     }
+    // The car of the device counts. The plate in a link may be the one that it had before.
+    const car = (matchedMapping?.vehicleReg || D)?.toUpperCase();
     const running = logbook.getState().activeTrip;
-    if (running?.stop && Date.now() - Date.parse(running.stop.timestamp) > SHORT_STOP) {
-      // The drive before is over, but the driver has not saved it.
-      saveDrive(running);
+    if (running?.stop && isNextDrive(running, car, Date.now())) {
+      // The drive before is over, but its trip has not been saved yet.
+      if (!dropFalseStart(running)) {
+        saveDrive(running);
+      }
     } else if (running) {
       if (running.stop?.byCar) {
         setE((trip) => trip && resumeTrip(trip));
@@ -666,14 +669,9 @@ export function App() {
       showNotification("A trip is already currently active.", "success");
       return;
     }
-    const plate = (
-      D ||
-      (isDevice && vehicleReg) ||
-      te.vehicleReg ||
-      a[0] ||
-      "MY-CAR"
-    ).toUpperCase();
-    const settings = matchedMapping ?? te.vehicleMappings?.find((car) => car.vehicleReg === plate);
+    const plate = car || (te.vehicleReg || a[0] || "MY-CAR").toUpperCase();
+    const settings =
+      matchedMapping ?? te.vehicleMappings?.find(({ vehicleReg }) => vehicleReg === plate);
     const isStarted = startGpsTrip(
       newGpsTrip(
         lastKnownOdoForVehicle(plate) || 0,
@@ -692,6 +690,16 @@ export function App() {
         "success",
       );
     }
+  };
+  // The car was only switched on for a moment. Such a trip is dropped, unless the driver has already
+  // entered something. Tells whether it is.
+  const dropFalseStart = (stopped) => {
+    if (!isFalseStart(stopped) || reviewedTrip.current) {
+      return false;
+    }
+    setE((running) => (running?.id === stopped.id ? null : running));
+    showNotification("The car did not move, so no trip was saved.", "success");
+    return true;
   };
   // Saves a trip whose drive is over, as it is. The driver can review it later.
   const saveDrive = (stopped) => {
@@ -757,9 +765,7 @@ export function App() {
     if (trip?.id !== id || !trip.stop?.byCar) {
       return;
     }
-    if (isFalseStart(trip)) {
-      setE((running) => (running?.id === id ? null : running));
-      showNotification("The car did not move, so no trip was saved.", "success");
+    if (dropFalseStart(trip)) {
       return;
     }
     if (te.autoEndTrip) {
@@ -848,6 +854,11 @@ export function App() {
     }
     renameCalibration(Q, $);
     setDt((vehicle) => (vehicle === Q ? $ : vehicle));
+    if (Q !== $) {
+      showNotification(
+        `${Q} is now ${$}. If an automation uses its start link, copy that link again.`,
+      );
+    }
   };
   const onSaveBluetoothConfig = (D) => {
     setTe(D);
@@ -1774,7 +1785,6 @@ export function App() {
           vehicles={a}
           onAddVehicle={onAddVehicle}
           isTripActive={!!e}
-          onSimulateConnect={(D, Y, Q) => automation.current.start(D, Y, Q)}
           onSimulateDisconnect={() => automation.current.end()}
           showNotification={showNotification}
         />

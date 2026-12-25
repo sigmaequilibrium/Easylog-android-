@@ -303,7 +303,8 @@ export function loadBluetoothConfig() {
         ...DEFAULT_BT_CONFIG,
         ...t,
       };
-      if (!s.vehicleMappings || !Array.isArray(s.vehicleMappings)) {
+      // Earlier versions of the app knew one car only and had no list, or left it empty.
+      if (!Array.isArray(s.vehicleMappings) || s.vehicleMappings.length === 0) {
         s.vehicleMappings = [];
         if (s.vehicleReg && s.deviceName) {
           s.vehicleMappings.push({
@@ -364,9 +365,18 @@ export function renameVehicleInConfig(config, from, to) {
 
 /**
  * Finds the car of a device by its name or MAC address. Only a device that is allocated to a car
- * comes with a matchedMapping.
+ * comes with a matchedMapping. A link names the car as well: that car counts when the device is
+ * allocated to it, as two cars can have the same stereo. Otherwise the plate in the link is old.
  */
-export function matchVehicleForDevice(e, t, s) {
+export function matchVehicleForDevice(e, t, s, plate) {
+  if (plate) {
+    const isNamed = (d) => d.vehicleReg?.toUpperCase() === plate.toUpperCase();
+    const ofCar = { ...t, vehicleMappings: t.vehicleMappings?.filter(isNamed) };
+    const match = matchVehicleForDevice(e, ofCar, s);
+    if (match.matchedMapping) {
+      return match;
+    }
+  }
   const o = normalizeMacAddress(s);
   const a = (e == null ? undefined : e.trim().toLowerCase()) || "";
   if (t.vehicleMappings && t.vehicleMappings.length > 0) {
@@ -562,9 +572,9 @@ export function simulateAndroidBluetoothEvent(e, t, s, o) {
       window.dispatchEvent(
         new CustomEvent("android_bluetooth_connected", {
           detail: {
-            device: t || "Toyota Hands-Free",
-            vehicle: s || "MY-CAR",
-            macAddress: o || "00:1A:7D:DA:71:13",
+            device: t,
+            vehicle: s,
+            macAddress: o,
           },
         }),
       );

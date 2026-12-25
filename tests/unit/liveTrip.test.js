@@ -3,6 +3,7 @@ import { beforeEach, test } from "node:test";
 import {
   completedTrip,
   isFalseStart,
+  isNextDrive,
   resumeTrip,
   stopTrip,
   takeOverCarTrip,
@@ -95,6 +96,14 @@ test("a moment with the ignition on is no trip", () => {
   assert.equal(after(70, { triggerSource }), false);
   assert.equal(after(50, { triggerSource, distance: 0.3 }), false);
   assert.equal(after(5), false, "the driver has started it by hand");
+});
+
+test("the same car goes on after a short stop, another car begins a new drive", () => {
+  const stopped = stopTrip(running(), null, "km", { time, byCar: true });
+  const isNext = (car, seconds) => isNextDrive(stopped, car, time + seconds * 1000);
+  assert.deepEqual([isNext("CAR-1", 59), isNext("CAR-1", 61)], [false, true]);
+  assert.deepEqual([isNext(undefined, 59), isNext(undefined, 61)], [false, true]);
+  assert.equal(isNext("CAR-2", 1), true);
 });
 
 test("the home rule decides the type, unless the driver has", () => {

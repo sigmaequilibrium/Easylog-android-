@@ -97,6 +97,30 @@ test("the start link takes the car and its usual type from the link", async () =
   });
 });
 
+test("the start link works on when the car has got another plate", async () => {
+  const link = "action=start_trip&vehicle=OLD-1&device=Toyota%20BT&mac=28%3A56%3A5A%3A11%3A42%3AF1";
+  await openApp({ storage, init: phone }, async (page) => {
+    await openLink(page, link);
+    await page.getByText("Distance Travelled").waitFor();
+    const { registrationNumber, start } = await activeTrip(page);
+    assert.deepEqual([registrationNumber, start.value], ["CAR-1", 50010]);
+    assert.deepEqual(await stored(page, "easylog_vehicles"), ["CAR-1", "CAR-2"]);
+  });
+});
+
+test("a device of no car starts no trip, also when a plate comes with it", async () => {
+  await openApp({ storage, init: phone }, async (page) => {
+    const refused = page.getByText('"JBL Flip 5" belongs to no car, so no trip was started.');
+    await openLink(page, "action=start_trip&vehicle=CAR-1&device=JBL%20Flip%205");
+    await refused.waitFor();
+    await page.clock.fastForward(5000);
+    await refused.waitFor({ state: "detached" });
+    await page.evaluate(() => window.EasyLogNative.onBluetoothConnected("JBL Flip 5", "CAR-1"));
+    await refused.waitFor();
+    assert.equal(await activeTrip(page), null);
+  });
+});
+
 test("no link and no car starts a trip in Passenger Mode", async () => {
   const passenger = { ...storage, easylog_passenger_mode: "true" };
   await openApp({ storage: passenger, init: phone }, async (page) => {
@@ -139,6 +163,34 @@ test("switching the ignition on for a moment is no trip", async () => {
   });
 });
 
+test("a change to another car within a minute makes two trips", async () => {
+  // Without Bluetooth in the app: only links start and end the trips.
+  const { easylog_bt_config, ...onlyLinks } = storage;
+  await openApp({ storage: onlyLinks, answers, init: phone }, async (page) => {
+    const drive = (from, to) =>
+      follow(page, [
+        { ...placeAt(from, 0), ...exact },
+        { ...placeAt(to, 0), ...exact },
+      ]);
+    await openLink(page, "action=start_trip&vehicle=CAR-1");
+    await page.getByText("Distance Travelled").waitFor();
+    await drive(0, 2000);
+    await openLink(page, "action=end_trip");
+    await page.getByRole("heading", { name: "Trip Completed" }).waitFor();
+    await page.clock.fastForward(20000);
+    await openLink(page, "action=start_trip&vehicle=CAR-2");
+    await waitForTrips(page, 2);
+    await drive(2000, 5000);
+    const [first] = await trips(page);
+    const second = await activeTrip(page);
+    assert.deepEqual([first.registrationNumber, first.distance], ["CAR-1", 2]);
+    assert.deepEqual(
+      [second.registrationNumber, second.start.value, second.distance.toFixed(1)],
+      ["CAR-2", 0, "3.0"],
+    );
+  });
+});
+
 // The car disconnects when the phone does not know where it is. It finds out when the test calls
 // findPlace.
 const disconnectWithoutPosition = async (page) => {
@@ -166,6 +218,17 @@ test("a short break in the connection does not end the trip while a position is 
     assert.equal((await trips(page)).length, 1, "the trip was ended");
     const { distance, stop } = await activeTrip(page);
     assert.deepEqual([distance.toFixed(1), stop], ["13.3", undefined]);
+  });
+});
+
+test("a car that was only switched on for a moment leaves no trip when another one follows", async () => {
+  await openApp({ storage, init: phone }, async (page) => {
+    await connectCar(page);
+    await disconnectWithoutPosition(page);
+    await connectCar(page, "Mazda", null);
+    await page.getByText("Auto-tracking started for CAR-2").waitFor();
+    assert.equal((await activeTrip(page)).registrationNumber, "CAR-2");
+    assert.equal((await trips(page)).length, 1);
   });
 });
 
@@ -233,6 +296,8 @@ test("a trip that nobody has reviewed is saved when the car starts the next one"
     await disconnectCar(page);
     await page.getByRole("heading", { name: "Trip Completed" }).waitFor();
     const { stop } = await activeTrip(page);
+    // The alert waits for the address of the end.
+    await page.waitForFunction(() => window.phone.alerts.length === 2);
     const ended = (await alerts(page)).at(-1);
     assert.match(ended[1], /Open the app to review and save it\.$/);
     // The next morning, with the phone at home.

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { matchVehicleForDevice, renameVehicleInConfig } from "../../src/services/bluetooth.js";
+import {
+  loadBluetoothConfig,
+  matchVehicleForDevice,
+  renameVehicleInConfig,
+} from "../../src/services/bluetooth.js";
+import { useStorage } from "./storage.js";
 
 const device = (vehicleReg, deviceName = "", deviceMacAddress = "") => ({
   vehicleReg,
@@ -35,6 +40,34 @@ test("any other device belongs to no car", () => {
     assert.equal(carOf(name, mac), undefined, `${name} ${mac}`);
   }
   assert.equal(matchVehicleForDevice("JBL Flip 5", {}, null).matchedMapping, undefined);
+});
+
+test("a link is for the car that has the device, whatever plate it names", () => {
+  const carFor = (plate, name, mac, cars = config) =>
+    matchVehicleForDevice(name, cars, mac, plate).matchedMapping?.vehicleReg;
+  assert.equal(carFor("OLD-1", "Toyota Touch 2"), "VAN-1");
+  assert.equal(carFor("CAR-3", "Renamed", "28:56:5A:11:42:F1"), "VAN-1");
+  assert.equal(carFor("VAN-1", "JBL Flip 5", "00:11:22:33:44:55"), undefined);
+  // Two cars with the same stereo. Then the plate tells them apart.
+  const twins = { vehicleMappings: [van, { ...van, vehicleReg: "VAN-2" }] };
+  assert.equal(carFor("van-2", "Toyota Touch 2", null, twins), "VAN-2");
+  assert.equal(carFor("OLD-1", "Toyota Touch 2", null, twins), "VAN-1");
+});
+
+test("the only car of an earlier version keeps its device", () => {
+  const { vehicleReg, deviceName, defaultTripType, autoEndTrip } = van;
+  const old = { enabled: true, vehicleReg, deviceName, defaultTripType, autoEndTrip };
+  for (const [key, value] of [
+    ["easylog_bt_config", old],
+    ["snaplog_bt_config", old],
+    ["easylog_bt_config", { ...old, vehicleMappings: [] }],
+  ]) {
+    useStorage({ [key]: value });
+    const { matchedMapping } = matchVehicleForDevice("Toyota Touch 2", loadBluetoothConfig());
+    assert.equal(matchedMapping?.vehicleReg, "VAN-1", JSON.stringify(value));
+  }
+  useStorage({ easylog_bt_config: { enabled: true, vehicleReg, deviceName: "" } });
+  assert.deepEqual(loadBluetoothConfig().vehicleMappings, []);
 });
 
 test("a car keeps its device when it gets another plate", () => {

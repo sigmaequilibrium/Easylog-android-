@@ -39,6 +39,10 @@ import {
   simulateAndroidBluetoothEvent,
 } from "../services/bluetooth";
 
+// A text as it goes into the profile for Tasker, which is XML.
+const escapeXml = (text) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
 export const BluetoothSetupModal = ({
   isOpen,
   onClose,
@@ -47,7 +51,6 @@ export const BluetoothSetupModal = ({
   vehicles,
   onAddVehicle,
   isTripActive,
-  onSimulateConnect,
   onSimulateDisconnect,
   showNotification,
 }) => {
@@ -297,9 +300,9 @@ export const BluetoothSetupModal = ({
         return $e && Xe;
       });
   }, [O, S, ue]);
-  const Je = () => {
-    const P = Z.find(($e) => $e.vehicleReg === R) || Z[0];
-    const de = R || P?.vehicleReg || T[0] || "";
+  const saveAllocations = (mainCar) => {
+    const P = Z.find(($e) => $e.vehicleReg === mainCar) || Z[0];
+    const de = mainCar || P?.vehicleReg || T[0] || "";
     const deviceName = P?.deviceName || "";
     const deviceMacAddress = P?.deviceMacAddress || "";
     const ce = {
@@ -312,11 +315,33 @@ export const BluetoothSetupModal = ({
       vehicleMappings: Z,
     };
     onSaveConfig(ce);
+  };
+  const Je = () => {
+    saveAllocations(R);
     showNotification(
       `Saved Bluetooth allocations with MAC addresses for ${Z.filter(($e) => $e.deviceName).length} vehicle(s)!`,
       "success",
     );
     onClose();
+  };
+  // The app starts no trip for a device that it does not know. So a test and a start link, which
+  // both name the device, save what is on the screen.
+  const makeDevicesKnown = () => saveAllocations(config.vehicleReg || R);
+  // Acts as if the device of this car had just connected.
+  const testConnection = ({ vehicleReg, deviceName, deviceMacAddress }) => {
+    if (!deviceName) {
+      showNotification(
+        `Allocate a Bluetooth device to ${vehicleReg || "your car"} first.`,
+        "error",
+      );
+      return;
+    }
+    makeDevicesKnown();
+    onClose();
+    // By then the app has taken over the allocations.
+    setTimeout(() =>
+      simulateAndroidBluetoothEvent("connected", deviceName, vehicleReg, deviceMacAddress),
+    );
   };
   const vt = {
     manifest: `<!-- AndroidManifest.xml -->
@@ -432,11 +457,16 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
       setTimeout(() => setZ(null), 2500);
     });
   };
+  const copyStartLink = (key) => {
+    makeDevicesKnown();
+    Ge(Me.startUrl, key);
+  };
   const Te = () => {
-    const P = je.deviceName.trim() || "Car Bluetooth";
-    const de = je.deviceMacAddress?.trim() || "";
-    const ye = Me.startUrl.replace(/&/g, "&amp;");
-    const ke = Me.endUrl.replace(/&/g, "&amp;");
+    makeDevicesKnown();
+    const P = escapeXml(je.deviceName.trim() || "Car Bluetooth");
+    const de = escapeXml(je.deviceMacAddress?.trim() || "");
+    const ye = escapeXml(Me.startUrl);
+    const ke = escapeXml(Me.endUrl);
     const ce = `<?xml version="1.0" encoding="utf-8"?>
 <TaskerData sr="" dvi="1" tv="6.3.0">
  <Profile sr="prof9901" ve="2">
@@ -445,7 +475,7 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
   <id>9901</id>
   <mid0>9902</mid0>
   <mid1>9903</mid1>
-  <nme>EasyLog Car BT - ${R || "Drive"}</nme>
+  <nme>EasyLog Car BT - ${escapeXml(R || "Drive")}</nme>
   <State sr="con0" ve="2">
    <code>3</code>
    <Str sr="arg0" ve="3">${P}</Str>
@@ -725,10 +755,7 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                             <button
                               type="button"
                               disabled={isTripActive}
-                              onClick={() => {
-                                onSimulateConnect(P.vehicleReg, P.deviceName, P.deviceMacAddress);
-                                onClose();
-                              }}
+                              onClick={() => testConnection(P)}
                               className="p-1.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition"
                               title={`Test Bluetooth connection for ${P.vehicleReg}`}
                             >
@@ -1144,15 +1171,7 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                     <button
                       type="button"
                       disabled={isTripActive}
-                      onClick={() => {
-                        simulateAndroidBluetoothEvent(
-                          "connected",
-                          je.deviceName || "Toyota Car BT",
-                          R,
-                          je.deviceMacAddress,
-                        );
-                        onClose();
-                      }}
+                      onClick={() => testConnection(je)}
                       className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center space-x-1 transition ${isTripActive ? "bg-gray-100 text-gray-400 cursor-not-allowed" : "bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"}`}
                     >
                       <Play size={12} className="fill-current" />
@@ -1286,7 +1305,7 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                         />
                         <button
                           type="button"
-                          onClick={() => Ge(Me.startUrl, "tasker_start")}
+                          onClick={() => copyStartLink("tasker_start")}
                           className="px-2 bg-gray-100 hover:bg-gray-200 rounded text-[11px] font-semibold text-gray-700"
                         >
                           {z === "tasker_start" ? "Copied" : "Copy"}
@@ -1354,7 +1373,7 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                     />
                     <button
                       type="button"
-                      onClick={() => Ge(Me.startUrl, "ios_start")}
+                      onClick={() => copyStartLink("ios_start")}
                       className="px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
                     >
                       {z === "ios_start" ? "Copied" : "Copy"}
@@ -1418,7 +1437,7 @@ webView.evaluateJavascript("window.EasyLogNative.onBluetoothConnected('$carName'
                     />
                     <button
                       type="button"
-                      onClick={() => Ge(Me.startUrl, "samsung_start")}
+                      onClick={() => copyStartLink("samsung_start")}
                       className="px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
                     >
                       {z === "samsung_start" ? "Copied" : "Copy"}

@@ -14,8 +14,9 @@ import { classifyHomeWorkTrip, isNearPlace, loadHomeWorkConfig } from "./homeWor
 /** After this time, in milliseconds, a car can be somewhere else. */
 export const FRESH = 30000;
 
-/** A drive that has stopped for less than this time, in milliseconds, goes on with the next start. */
-export const SHORT_STOP = 60000;
+// A drive that has stopped for less than this time, in milliseconds, goes on when the car connects
+// again.
+const SHORT_STOP = 60000;
 
 /** A position of the phone as a place. The coordinates stand in for its address. */
 export const placeOf = ({ latitude, longitude, accuracy, time }) => ({
@@ -45,6 +46,14 @@ export const stopTrip = (trip, fix, unit, { time, byCar = false }) => {
 
 /** The driver goes on with a trip that had stopped. */
 export const resumeTrip = ({ stop, ...trip }) => trip;
+
+/**
+ * Whether a new drive begins when a car connects after this trip has stopped. The car is the plate
+ * in capital letters, or nothing when it is unknown.
+ */
+export const isNextDrive = ({ stop, registrationNumber }, car, time) =>
+  time - Date.parse(stop.timestamp) > SHORT_STOP ||
+  (!!car && car !== registrationNumber?.toUpperCase());
 
 /**
  * The phone may find out where it is only after the drive has ended, for example when the app was
