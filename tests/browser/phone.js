@@ -1,6 +1,7 @@
 // Stand-ins for the parts of a phone that a live trip needs. The test decides where the phone is,
 // when the app is hidden and when the beacon in the car goes off.
 import { addFix } from "../../src/services/distance.js";
+import { placeAt } from "../drive.js";
 import { runningTrip } from "./app.js";
 
 /** Runs in the page before the app does, as `init` of openApp. */
@@ -72,12 +73,21 @@ export const phone = () => {
   };
 };
 
-/** The phone reports one position a second. */
-export const follow = async (page, fixes) => {
+/** The phone reports one position after another, one a second or every so many seconds. */
+export const follow = async (page, fixes, seconds = 1) => {
   for (const fix of fixes) {
     await page.evaluate((coords) => window.phone.moveTo(coords), fix);
-    await page.clock.fastForward(1000);
+    await page.clock.fastForward(seconds * 1000);
   }
+};
+
+/** The car drives to the north at 90 km/h, from so many metres to so many. */
+export const driveNorth = (page, from, to) => {
+  const places = Array.from({ length: (to - from) / 100 + 1 }, (_, i) =>
+    placeAt(from + i * 100, 0),
+  );
+  const fixes = places.map((place) => ({ ...place, accuracy: 5, speed: 25 }));
+  return follow(page, fixes, 4);
 };
 
 /** Titles and texts of the alerts so far. */

@@ -7,6 +7,7 @@ import {
   alerts,
   connectCar,
   disconnectCar,
+  driveNorth,
   follow,
   phone,
   tripUnderWay,
@@ -142,7 +143,7 @@ test("the beacon in the car ends the trip when it goes off", async () => {
     await page.getByLabel("Close modal").click();
     await page.getByRole("button", { name: /Start GPS Trip/ }).click();
     await page.getByRole("button", { name: /Start Live GPS Tracking/ }).click();
-    await follow(page, [{ ...placeAt(2000, 0), ...exact }]);
+    await driveNorth(page, 0, 2000);
     await page.evaluate(() => window.phone.turnBeaconOff());
     await waitForTrips(page, 2);
     assert.equal((await trips(page))[0].distance, 2);
@@ -167,20 +168,15 @@ test("a change to another car within a minute makes two trips", async () => {
   // Without Bluetooth in the app: only links start and end the trips.
   const { easylog_bt_config, ...onlyLinks } = storage;
   await openApp({ storage: onlyLinks, answers, init: phone }, async (page) => {
-    const drive = (from, to) =>
-      follow(page, [
-        { ...placeAt(from, 0), ...exact },
-        { ...placeAt(to, 0), ...exact },
-      ]);
     await openLink(page, "action=start_trip&vehicle=CAR-1");
     await page.getByText("Distance Travelled").waitFor();
-    await drive(0, 2000);
+    await driveNorth(page, 0, 2000);
     await openLink(page, "action=end_trip");
     await page.getByRole("heading", { name: "Trip Completed" }).waitFor();
     await page.clock.fastForward(20000);
     await openLink(page, "action=start_trip&vehicle=CAR-2");
     await waitForTrips(page, 2);
-    await drive(2000, 5000);
+    await driveNorth(page, 2000, 5000);
     const [first] = await trips(page);
     const second = await activeTrip(page);
     assert.deepEqual([first.registrationNumber, first.distance], ["CAR-1", 2]);
@@ -214,10 +210,10 @@ test("a short break in the connection does not end the trip while a position is 
     await disconnectWithoutPosition(page);
     await connectCar(page);
     await findPlace(page, placeAt(1000, 0));
-    await page.waitForTimeout(300);
+    await driveNorth(page, 1000, 1500);
     assert.equal((await trips(page)).length, 1, "the trip was ended");
     const { distance, stop } = await activeTrip(page);
-    assert.deepEqual([distance.toFixed(1), stop], ["13.3", undefined]);
+    assert.deepEqual([distance.toFixed(1), stop], ["13.8", undefined]);
   });
 });
 
@@ -271,7 +267,7 @@ test("the form for a new trip goes to the trip that the car has started meanwhil
     await page.getByRole("button", { name: /Start GPS Trip/ }).click();
     await page.getByPlaceholder("e.g. Acme Corp / Airport").fill("Smith & Co");
     await connectCar(page);
-    await follow(page, [{ ...placeAt(300, 0), ...exact }]);
+    await driveNorth(page, 0, 300);
     const before = await activeTrip(page);
     await page.getByRole("button", { name: /Start Live GPS Tracking/ }).click();
     const { clientName, ...after } = await activeTrip(page);
@@ -289,10 +285,7 @@ test("the form for a new trip goes to the trip that the car has started meanwhil
 test("a trip that nobody has reviewed is saved when the car starts the next one", async () => {
   await openApp({ storage: reviewed, answers, init: phone }, async (page) => {
     await connectCar(page);
-    await follow(page, [
-      { ...placeAt(0, 0), ...exact },
-      { ...placeAt(4000, 0), ...exact },
-    ]);
+    await driveNorth(page, 0, 4000);
     await disconnectCar(page);
     await page.getByRole("heading", { name: "Trip Completed" }).waitFor();
     const { stop } = await activeTrip(page);

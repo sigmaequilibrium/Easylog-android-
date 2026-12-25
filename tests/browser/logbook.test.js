@@ -18,8 +18,9 @@ const fillStorage = (page) =>
     }
   });
 
-const endTrip = async (page) => {
+const endTrip = async (page, reason = "") => {
   await page.getByRole("button", { name: /End Trip & Save Logbook/ }).click();
+  await page.getByPlaceholder("e.g. Client visit and site inspection").fill(reason);
   await page.getByRole("button", { name: /Save to Logbook/ }).click();
 };
 
@@ -27,7 +28,8 @@ test("a full storage does not close the app, and the trip is saved when there is
   const storage = { ...oneTrip, easylog_active_trip: runningTrip({ distance: 12.3 }) };
   await openApp({ storage }, async (page) => {
     await fillStorage(page);
-    await endTrip(page);
+    // With a long reason the saved trip needs more room than the running one had.
+    await endTrip(page, "Delivery of the parts for the new kitchen. ".repeat(20));
     await page.waitForTimeout(300);
     assert.notEqual(await page.locator("#root > *").count(), 0, "the screen is empty");
     await page.getByRole("heading", { name: "Trip Not Saved Yet" }).waitFor();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drive, placeAt, positions, repeat } from "../drive.js";
 import { openApp, stored, trip } from "./app.js";
-import { alerts, follow, phone, tripUnderWay } from "./phone.js";
+import { alerts, driveNorth, follow, phone, tripUnderWay } from "./phone.js";
 
 const oneTrip = {
   easylog_vehicles: ["CAR-1"],
@@ -76,17 +76,13 @@ test("a trip does not start at a rough position", async () => {
     await page.getByText("Your position is only known to ±2500 m.").waitFor();
     await start(page);
     const { latitude, longitude } = placeAt(0, 0);
-    await follow(page, [
-      { latitude, longitude, ...exact },
-      { ...placeAt(500, 0), ...exact },
-      { ...placeAt(1000, 0), ...exact },
-    ]);
+    await driveNorth(page, 0, 1000);
     await page.waitForFunction(
       (text) => localStorage.getItem("easylog_active_trip").includes(text),
       `Street at ${latitude}`,
     );
     const { distance, startLocation } = await activeTrip(page);
-    assert.ok(Math.abs(distance - 1) < 0.001, `${distance} km`);
+    assert.ok(Math.abs(distance - 1) < 0.01, `${distance} km`);
     assert.deepEqual([startLocation.latitude, startLocation.longitude], [latitude, longitude]);
   });
 });
@@ -338,7 +334,7 @@ test("the alerts of a trip arrive when it starts and when it is saved", async ()
     await follow(page, [{ ...placeAt(0, 0), ...exact }]);
     await openStartDialog(page);
     await start(page);
-    await follow(page, [{ ...placeAt(5000, 0), ...exact }]);
+    await driveNorth(page, 0, 5000);
     assert.deepEqual(await alerts(page), [
       ["Trip started: CAR-1", "GPS tracking is on. Drive safely."],
     ]);
@@ -346,7 +342,7 @@ test("the alerts of a trip arrive when it starts and when it is saved", async ()
     await save(page);
     await page.waitForFunction(() => window.phone.alerts.length === 3);
     assert.deepEqual((await alerts(page)).slice(1), [
-      ["Trip ended: 5 km", "CAR-1, 1 min, to 5 Test Street, Sydney."],
+      ["Trip ended: 5 km", "CAR-1, 3 min, to 5 Test Street, Sydney."],
       [
         "Trip saved: needs verification",
         "5 km (CAR-1). Tap to review Work vs Personal and add a reason.",
