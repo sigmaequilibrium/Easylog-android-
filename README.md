@@ -68,6 +68,7 @@ windows, or a late answer from the network, never undo each other's changes.
 `src/services/distance.js` counts the distance of a GPS trip, one position after
 another. It leaves out rough positions and the noise of a parked phone. Its tests
 drive at several speeds, with stops, gaps and reloads, and allow an error of 2 percent.
+On winding roads with rough positions they allow 3 percent.
 What a trip does when it stops, goes on or gets saved is in `src/services/liveTrip.js`.
 
 Stack: React 18.3, Vite 6, Tailwind CSS 3.4, Leaflet 1.9.4, lucide-react 0.555.

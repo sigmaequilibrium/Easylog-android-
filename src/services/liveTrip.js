@@ -1,7 +1,8 @@
 // What happens to a running trip besides its distance, see distance.js for that. A running trip has
-// three fields that no saved trip has:
+// four fields that no saved trip has:
 //
 // lastFix         the last counted position
+// driven          how far the car has gone since then
 // tripTypeChosen  true when the driver has picked Work or Personal, so no rule changes it
 // stop            { timestamp, distance, location, byCar } once the drive is over. The trip then
 //                 waits until the driver saves it or drives on, or until the car starts the next
@@ -132,4 +133,4 @@ export const completedTrip = ({ stop, ...trip }) => {
 };
 
 /** The trip without the fields that only a running one has. */
-export const withoutLiveFields = ({ lastFix, tripTypeChosen, stop, ...trip }) => trip;
+export const withoutLiveFields = ({ lastFix, driven, tripTypeChosen, stop, ...trip }) => trip;

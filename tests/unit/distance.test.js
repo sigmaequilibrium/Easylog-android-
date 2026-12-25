@@ -20,10 +20,13 @@ const newTrip = (startLocation = startOfDrive()) =>
 const record = (fixes, trip = newTrip(), unit = "km") =>
   fixes.reduce((recorded, fix) => addFix(recorded, fix, unit), trip);
 
-const assertRecorded = (trip, seconds, name) => {
+const assertRecorded = (trip, seconds, name, percent = 2) => {
   const driven = seconds.at(-1).driven / 1000;
   const error = (trip.distance / driven - 1) * 100;
-  assert.ok(Math.abs(error) < 2, `${name}: ${trip.distance} of ${driven} km, ${error} percent`);
+  assert.ok(
+    Math.abs(error) < percent,
+    `${name}: ${trip.distance} of ${driven} km, ${error} percent`,
+  );
 };
 
 const DRIVES = {
@@ -49,6 +52,19 @@ const NOISES = {
   "jumping positions": { drift: 2, jitter: 2, accuracy: 5 },
 };
 
+const WINDING_ROADS = {
+  "hairpins every 150 metres": repeat(
+    10,
+    { metres: 150, kmh: 40, turn: 180 },
+    { metres: 150, kmh: 40, turn: -180 },
+  ),
+  "a corner every 100 metres": repeat(
+    15,
+    { metres: 100, kmh: 50, turn: 90 },
+    { metres: 100, kmh: 50, turn: -90 },
+  ),
+};
+
 for (const [name, legs] of Object.entries(DRIVES)) {
   test(`the distance of a drive is right within 2 percent: ${name}`, () => {
     const seconds = drive(legs);
@@ -60,6 +76,34 @@ for (const [name, legs] of Object.entries(DRIVES)) {
     }
   });
 }
+
+test("a winding road is not cut short, also when the positions are rough", () => {
+  const noises = {
+    ...NOISES,
+    "a phone in a pocket": { drift: 8, jitter: 1, accuracy: 12 },
+    "a phone between high houses": { drift: 15, jitter: 2, accuracy: 25 },
+  };
+  for (const [name, legs] of Object.entries(WINDING_ROADS)) {
+    const seconds = drive(legs);
+    for (const [noise, options] of Object.entries(noises)) {
+      for (const seed of [1, 2, 3]) {
+        const trip = record(positions(seconds, { ...options, from, seed }));
+        assertRecorded(trip, seconds, `${name}, ${noise}, seed ${seed}`, 3);
+      }
+    }
+  }
+});
+
+test("a speed that is late or too high does not make a winding road longer", () => {
+  for (const [name, legs] of Object.entries(WINDING_ROADS)) {
+    const seconds = drive(legs);
+    const fixes = positions(seconds, { ...NOISES["a good receiver"], from });
+    const late = fixes.map((fix, i) => ({ ...fix, speed: fixes[Math.max(0, i - 2)].speed }));
+    const tooHigh = fixes.map((fix) => ({ ...fix, speed: fix.speed * 1.5 }));
+    assertRecorded(record(late), seconds, `${name}, 2 seconds late`, 3);
+    assertRecorded(record(tooHigh), seconds, `${name}, half as much again`, 3);
+  }
+});
 
 test("a drive of only one kilometre is right within 2 percent when it has ended", () => {
   const short = {
@@ -89,6 +133,8 @@ test("only a way that noise cannot explain is added at the end", () => {
   for (const end of [fixAt(3030, 40), fixAt(3004, 5), fixAt(3000, 5), undefined]) {
     assert.equal(added(end), 0);
   }
+  const driven = { bySpeed: 70, byPlaces: 72 };
+  assert.equal(lastStretch({ ...trip, driven }, fixAt(3030, 5), "km"), 0.07, "around a corner");
   assert.equal(lastStretch({ ...trip, distance: 0 }, fixAt(3030, 5), "km"), 0, "never moved");
   assert.equal(lastStretch({ ...trip, lastFix: undefined }, fixAt(3030, 5), "km"), 0);
 });
@@ -238,6 +284,10 @@ test("the trip stays the same object as long as nothing changes", () => {
   assert.equal(addFix(trip, fix, "km"), trip);
   assert.equal(addFix(trip, { ...fix, accuracy: 101 }, "km"), trip);
   assert.equal(addFix(trip, { ...fix, latitude: 0, longitude: 0 }, "km"), trip);
+  const seconds = drive([{ metres: 500, kmh: 50 }, { wait: 10 }]);
+  const fixes = positions(seconds, { from });
+  const parked = record(fixes);
+  assert.equal(addFix(parked, { ...fixes.at(-1), time: from + 90000 }, "km"), parked);
 });
 
 test("a place is exact up to 100 metres, or when nothing is said about it", () => {

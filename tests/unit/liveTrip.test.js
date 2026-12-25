@@ -155,9 +155,15 @@ test("what the driver enters goes to the trip that the car has started", () => {
 
 test("nothing that only a running trip has gets into the logbook", () => {
   const placeholder = { latitude: 0, longitude: 0, address: "Acquiring GPS location..." };
-  const trip = running({ lastFix: fixAt(0), tripTypeChosen: true, startLocation: placeholder });
+  const trip = running({
+    lastFix: fixAt(0),
+    driven: { bySpeed: 14, byPlaces: 14, last: fixAt(14) },
+    tripTypeChosen: true,
+    startLocation: placeholder,
+  });
   const saved = withoutLiveFields(completedTrip(stopTrip(trip, null, "km", { time })));
-  const names = Object.keys(saved).filter((name) => /^(lastFix|stop|tripTypeChosen)$/.test(name));
+  const live = ["lastFix", "driven", "stop", "tripTypeChosen"];
+  const names = Object.keys(saved).filter((name) => live.includes(name));
   assert.deepEqual(names, []);
   assert.equal(saved.startLocation, undefined, "the placeholder is saved as an address");
 });
